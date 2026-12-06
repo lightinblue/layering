@@ -14,7 +14,9 @@
       "supportsTablet": true,
       "infoPlist": {
         "CFBundleDisplayName": "포개",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSPhotoLibraryUsageDescription": "플래너 사진에서 공부 기록을 읽으려면 사진 접근이 필요해요.",
+        "NSCameraUsageDescription": "플래너 사진에서 공부 기록을 읽으려면 카메라 접근이 필요해요."
       },
       "entitlements": {
         "com.apple.security.application-groups": [
@@ -49,6 +51,14 @@
             "image": "./assets/images/splash-logo-dark.png",
             "backgroundColor": "#0B0F14"
           }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "플래너 사진에서 공부 기록을 읽으려면 사진 접근이 필요해요.",
+          "cameraPermission": "플래너 사진에서 공부 기록을 읽으려면 카메라 접근이 필요해요.",
+          "microphonePermission": false
         }
       ],
       "@bacons/apple-targets"

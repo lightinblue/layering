@@ -1,0 +1,54 @@
+import { Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
+
+import PlannerOcr from '@/modules/planner-ocr';
+import type { PlannerOcrResult } from '@/modules/planner-ocr';
+
+/**
+ * On-device planner OCR (Apple Vision / ko-KR).
+ * Images are ephemeral: callers must discard the source URI after recognize.
+ * No cloud upload path in MVP — privacy stays local.
+ */
+
+export function isPlannerOcrAvailable(): boolean {
+  if (Platform.OS === 'web') return false;
+  try {
+    return PlannerOcr.isAvailable();
+  } catch {
+    return false;
+  }
+}
+
+export async function recognizePlannerImage(
+  uri: string,
+): Promise<PlannerOcrResult> {
+  if (!isPlannerOcrAvailable()) {
+    throw new Error('OCR_UNAVAILABLE');
+  }
+  return PlannerOcr.recognizeText(uri);
+}
+
+/** Best-effort delete of a picker/camera temp file after OCR. */
+export async function discardEphemeralImage(uri: string | null | undefined): Promise<void> {
+  if (!uri || Platform.OS === 'web') return;
+  try {
+    // Only delete cache / temporary picker copies — never touch documentDirectory studies.
+    const cache = FileSystem.cacheDirectory;
+    const tmpHints = ['ImagePicker', 'Camera', 'inbox', 'tmp', 'TEMP'];
+    const inCache = Boolean(cache && uri.startsWith(cache));
+    const looksTemp = tmpHints.some((h) => uri.includes(h));
+    if (!inCache && !looksTemp) return;
+    const info = await FileSystem.getInfoAsync(uri);
+    if (info.exists) {
+      await FileSystem.deleteAsync(uri, { idempotent: true });
+    }
+  } catch (err) {
+    console.warn('[planner-ocr] discard failed', err);
+  }
+}
+
+export const OCR_UNAVAILABLE_MESSAGE =
+  '사진으로 공부 기록을 만들려면 네이티브 빌드가 필요해요. TestFlight나 개발 클라이언트를 써 주세요.';
+
+export const OCR_PRIVACY_NOTE =
+  '사진은 기기 안에서만 읽고, 인식이 끝나면 버리고 저장하지 않아요.';
