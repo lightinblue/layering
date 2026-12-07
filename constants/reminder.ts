@@ -19,5 +19,5 @@ export const DAILY_REMINDER_CHANNEL_ID = 'daily-review';
  */
 export const DAILY_REMINDER_COPY = {
   title: '복습할 시간이에요',
-  body: '포개에서 오늘 할 복습을 확인해 보세요',
+  body: '포개에서 오늘 할 복습을 확인해 보세요!',
 } as const;
