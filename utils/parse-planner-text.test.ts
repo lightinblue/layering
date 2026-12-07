@@ -158,6 +158,33 @@ describe('parsePlannerTextToDrafts', () => {
     });
     expect(drafts).toEqual([]);
   });
+
+  it('rematches OCR near-miss subject chips to settings names', () => {
+    const text = [
+      '고육학',
+      '만능틀',
+      '전고',
+      '기출 3회',
+      '고육학: 측정평가 요약',
+      '미분적분',
+      '웹 개발',
+    ].join('\n');
+
+    const drafts = parsePlannerTextToDrafts(text, {
+      subjectNames: subjects,
+      defaultStudiedOn: '2026-12-07',
+    });
+
+    expect(
+      drafts.map((d) => ({ subject: d.subject, title: d.title })),
+    ).toEqual([
+      { subject: '교육학', title: '만능틀' },
+      { subject: '전공', title: '기출 3회' },
+      { subject: '교육학', title: '측정평가 요약' },
+      { subject: null, title: '미분적분' },
+      { subject: null, title: '웹 개발' },
+    ]);
+  });
 });
 
 describe('ocrConfidenceMapFromBlocks', () => {
