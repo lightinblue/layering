@@ -72,11 +72,9 @@ export function SettingsSheet({
     enabled: reminderEnabled,
     hour,
     minute,
-    permissionStatus,
     setReminderEnabled,
     setReminderTime,
     promptPermissionIfNeeded,
-    openSystemNotificationSettings,
   } = useReminderPrefs();
   const [busy, setBusy] = useState<'seed' | 'reset' | null>(null);
   const [timePickerOpen, setTimePickerOpen] = useState(false);
@@ -110,8 +108,6 @@ export function SettingsSheet({
   };
 
   const reminderLabel = formatReminderTimeLabel(hour, minute);
-  const permissionDenied = permissionStatus === 'denied';
-  const permissionUnavailable = permissionStatus === 'unavailable';
 
   return (
     <ScrollView
@@ -165,9 +161,6 @@ export function SettingsSheet({
           surface={colors.surface}
           ink={colors.black}
           muted={colors.muted}
-          primary={colors.primary}
-          denied={permissionDenied}
-          unavailable={permissionUnavailable}
           onToggleOpen={() => {
             if (!reminderEnabled) return;
             haptics.themePick();
@@ -175,10 +168,6 @@ export function SettingsSheet({
           }}
           onChangeTime={(nextHour, nextMinute) => {
             void setReminderTime(nextHour, nextMinute);
-          }}
-          onOpenSystemSettings={() => {
-            haptics.themePick();
-            openSystemNotificationSettings();
           }}
         />
       </View>
@@ -315,12 +304,8 @@ function ReminderTimeField({
   surface,
   ink,
   muted,
-  primary,
-  denied,
-  unavailable,
   onToggleOpen,
   onChangeTime,
-  onOpenSystemSettings,
 }: {
   label: string;
   hour: number;
@@ -330,12 +315,8 @@ function ReminderTimeField({
   surface: string;
   ink: string;
   muted: string;
-  primary: string;
-  denied: boolean;
-  unavailable: boolean;
   onToggleOpen: () => void;
   onChangeTime: (hour: number, minute: number) => void;
-  onOpenSystemSettings: () => void;
 }) {
   const expand = useSharedValue(open ? 1 : 0);
 
@@ -360,14 +341,6 @@ function ReminderTimeField({
     if (!date) return;
     onChangeTime(date.getHours(), date.getMinutes());
   };
-
-  const statusHint = !enabled
-    ? '알림을 켜면 이 시간에 매일 보내 드려요'
-    : unavailable
-      ? '이 환경에서는 알림을 쓸 수 없어요'
-      : denied
-        ? '알림 권한이 꺼져 있어요. 시간을 저장해 두고, 시스템 설정에서 허용하면 매일 보내 드려요'
-        : '매일 이 시간에 복습 알림을 보내 드려요';
 
   return (
     <View style={[styles.reminderBlock, !enabled && styles.reminderDimmed]}>
@@ -418,19 +391,6 @@ function ReminderTimeField({
           minuteInterval={1}
           onChange={onPickerChange}
         />
-      ) : null}
-
-      <Text style={[styles.hint, { color: muted }]}>{statusHint}</Text>
-      {enabled && denied ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="시스템 알림 설정 열기"
-          onPress={onOpenSystemSettings}
-          style={[styles.actionRow, { backgroundColor: surface }]}>
-          <Text style={[styles.actionText, { color: primary }]}>
-            알림 설정 열기
-          </Text>
-        </Pressable>
       ) : null}
     </View>
   );
