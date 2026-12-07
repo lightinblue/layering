@@ -19,6 +19,11 @@ export const STORAGE_KEYS = {
    * Local mirror; also synced via KVS `prefs` (see storage/synced-prefs.ts).
    */
   calendarPrefs: '@bokbok/calendar-prefs/v1',
+  /**
+   * Daily reminder `{ enabled, hour, minute }` (local wall clock).
+   * Local mirror; also synced via KVS `prefs`.
+   */
+  reminderPrefs: '@bokbok/reminder-prefs/v1',
   /** Last applied/pushed `SyncedPrefsPayload.updatedAt` (LWW stamp mirror). */
   syncedPrefsUpdatedAt: '@bokbok/synced-prefs-updated-at/v1',
   /** First-launch tutorial / forgetting-curve intro seen (`'1'`). */
@@ -36,7 +41,8 @@ export const KVS_KEYS = {
   /** `rec/YYYY-MM` for studies whose studiedOn falls in that month. */
   monthPrefix: 'rec/',
   /**
-   * Device settings JSON (`SyncedPrefsPayload`): weekStartsOn, themePrimary, themeId.
+   * Device settings JSON (`SyncedPrefsPayload`): weekStartsOn, themePrimary,
+   * themeId, reminderEnabled, reminderHour, reminderMinute.
    * Subject chip colors stay on `subjects` (remapped when themeId changes).
    */
   prefs: 'prefs',

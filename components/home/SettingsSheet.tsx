@@ -1,9 +1,15 @@
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from '@react-native-community/datetimepicker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutChangeEvent,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -27,7 +33,11 @@ import { radii } from '@/constants/tokens';
 import { APP_THEMES } from '@/constants/themes';
 import { MAX_SUBJECTS } from '@/storage/app-data';
 import { WEEKDAY_START_OPTIONS } from '@/storage/calendar-prefs';
+import {
+  formatReminderTimeLabel,
+} from '@/storage/reminder-prefs';
 import { useCalendarPrefs } from '@/theme/CalendarPrefsProvider';
+import { useReminderPrefs } from '@/theme/ReminderPrefsProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { haptics } from '@/utils/haptics';
 
@@ -44,7 +54,7 @@ export type SettingsSheetProps = {
 };
 
 /**
- * Settings body: subjects, calendar week start + theme.
+ * Settings body: subjects, daily reminder time, calendar week start + theme.
  * Appearance always follows the device system setting (no in-app toggle).
  * Screenshot helpers render only when `__DEV__` and handlers are passed.
  */
@@ -58,7 +68,16 @@ export function SettingsSheet({
 }: SettingsSheetProps) {
   const { colors, themeId, setTheme } = useTheme();
   const { weekStartsOn, setWeekStartsOn } = useCalendarPrefs();
+  const {
+    enabled: reminderEnabled,
+    hour,
+    minute,
+    setReminderEnabled,
+    setReminderTime,
+    promptPermissionIfNeeded,
+  } = useReminderPrefs();
   const [busy, setBusy] = useState<'seed' | 'reset' | null>(null);
+  const [timePickerOpen, setTimePickerOpen] = useState(false);
   const showScreenshotTools =
     __DEV__ && onScreenshotSeed != null && onScreenshotReset != null;
   const showSubjects =
@@ -66,6 +85,15 @@ export function SettingsSheet({
     onAddSubject != null &&
     onRemoveSubject != null &&
     onReorderSubjects != null;
+
+  // Contextual permission ask when Settings opens (only if reminder is on).
+  useEffect(() => {
+    void promptPermissionIfNeeded();
+  }, [promptPermissionIfNeeded]);
+
+  useEffect(() => {
+    if (!reminderEnabled) setTimePickerOpen(false);
+  }, [reminderEnabled]);
 
   const run = async (kind: 'seed' | 'reset') => {
     if (busy) return;
@@ -79,8 +107,14 @@ export function SettingsSheet({
     }
   };
 
+  const reminderLabel = formatReminderTimeLabel(hour, minute);
+
   return (
-    <View style={styles.content}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      bounces={false}
+      style={styles.scroll}
+      contentContainerStyle={styles.content}>
       <Text style={[styles.title, { color: colors.black }]}>설정</Text>
 
       {showSubjects ? (
@@ -98,22 +132,44 @@ export function SettingsSheet({
       ) : null}
 
       <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.sectionLabel }]}>
-          복습 주기 설정
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: true }}
-          accessibilityLabel="복습 주기 설정, 업데이트 예정이에요"
-          disabled
-          style={[
-            styles.stubRow,
-            { backgroundColor: colors.surface },
-          ]}>
-          <Text style={[styles.stubText, { color: colors.muted }]}>
-            업데이트 예정이에요
+        <View style={styles.reminderHeader}>
+          <Text style={[styles.label, { color: colors.sectionLabel }]}>
+            매일 알림
           </Text>
-        </Pressable>
+          <Switch
+            accessibilityLabel="매일 알림"
+            accessibilityState={{ checked: reminderEnabled }}
+            value={reminderEnabled}
+            onValueChange={(next) => {
+              haptics.themePick();
+              void setReminderEnabled(next);
+            }}
+            trackColor={{
+              false: colors.mutedLight,
+              true: colors.primary,
+            }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor={colors.mutedLight}
+          />
+        </View>
+        <ReminderTimeField
+          label={reminderLabel}
+          hour={hour}
+          minute={minute}
+          open={timePickerOpen}
+          enabled={reminderEnabled}
+          surface={colors.surface}
+          ink={colors.black}
+          muted={colors.muted}
+          onToggleOpen={() => {
+            if (!reminderEnabled) return;
+            haptics.themePick();
+            setTimePickerOpen((v) => !v);
+          }}
+          onChangeTime={(nextHour, nextMinute) => {
+            void setReminderTime(nextHour, nextMinute);
+          }}
+        />
       </View>
 
       <View style={styles.field}>
@@ -197,7 +253,7 @@ export function SettingsSheet({
           </Text>
         </View>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -207,6 +263,122 @@ const SEGMENT_SLIDE = {
   duration: durations.dateShift,
   easing: Easing.out(Easing.cubic),
 } as const;
+const PICKER_EXPAND = {
+  duration: durations.dateShift,
+  easing: Easing.out(Easing.cubic),
+} as const;
+/** Approximate iOS spinner height for expand animation. */
+const TIME_PICKER_HEIGHT = Platform.OS === 'ios' ? 196 : 0;
+
+function reminderDateFromParts(hour: number, minute: number): Date {
+  const d = new Date();
+  d.setHours(hour, minute, 0, 0);
+  return d;
+}
+
+function ReminderTimeField({
+  label,
+  hour,
+  minute,
+  open,
+  enabled,
+  surface,
+  ink,
+  muted,
+  onToggleOpen,
+  onChangeTime,
+}: {
+  label: string;
+  hour: number;
+  minute: number;
+  open: boolean;
+  enabled: boolean;
+  surface: string;
+  ink: string;
+  muted: string;
+  onToggleOpen: () => void;
+  onChangeTime: (hour: number, minute: number) => void;
+}) {
+  // Keep the collapsed slot mounted so ON/OFF (picker closed) share one height.
+  // Height 0 + no gap — avoid a zero-height sibling under `gap` (that left empty space when ON).
+  const expand = useSharedValue(open && enabled ? 1 : 0);
+  const pickerVisible = open && enabled;
+
+  useEffect(() => {
+    expand.value = withTiming(pickerVisible ? 1 : 0, PICKER_EXPAND);
+  }, [expand, pickerVisible]);
+
+  const pickerStyle = useAnimatedStyle(() => ({
+    height: expand.value * TIME_PICKER_HEIGHT,
+    opacity: expand.value,
+    overflow: 'hidden' as const,
+  }));
+
+  const onPickerChange = (event: DateTimePickerEvent, date?: Date) => {
+    if (Platform.OS === 'android') {
+      // Android dialog dismisses itself; close our open flag.
+      onToggleOpen();
+      if (event.type !== 'set' || !date) return;
+      onChangeTime(date.getHours(), date.getMinutes());
+      return;
+    }
+    if (!date) return;
+    onChangeTime(date.getHours(), date.getMinutes());
+  };
+
+  return (
+    <View style={[styles.reminderBlock, !enabled && styles.reminderDimmed]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open && enabled, disabled: !enabled }}
+        accessibilityLabel={`매일 알림 시간, ${label}`}
+        disabled={!enabled}
+        onPress={() => {
+          if (!enabled) return;
+          if (Platform.OS === 'android' && !open) {
+            // Android uses the system dialog; flip open so onChange can close.
+            onToggleOpen();
+            return;
+          }
+          onToggleOpen();
+        }}
+        style={[styles.timeRow, { backgroundColor: surface }]}>
+        <Text style={[styles.timeText, { color: ink }]}>{label}</Text>
+        <Text style={[styles.timeChevron, { color: muted }]}>
+          {!enabled
+            ? '꺼짐'
+            : open && Platform.OS === 'ios'
+              ? '접기'
+              : '변경'}
+        </Text>
+      </Pressable>
+
+      {Platform.OS === 'ios' ? (
+        <Animated.View
+          pointerEvents={pickerVisible ? 'auto' : 'none'}
+          style={pickerStyle}>
+          <DateTimePicker
+            value={reminderDateFromParts(hour, minute)}
+            mode="time"
+            display="spinner"
+            minuteInterval={1}
+            onChange={onPickerChange}
+            style={styles.timePicker}
+          />
+        </Animated.View>
+      ) : null}
+      {Platform.OS !== 'ios' && pickerVisible ? (
+        <DateTimePicker
+          value={reminderDateFromParts(hour, minute)}
+          mode="time"
+          display="default"
+          minuteInterval={1}
+          onChange={onPickerChange}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 type SegmentOption<T extends string | number> = {
   value: T;
@@ -442,6 +614,9 @@ function ThemeSwatch({
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    flexGrow: 0,
+  },
   content: {
     paddingHorizontal: 24,
     paddingBottom: 8,
@@ -461,16 +636,38 @@ const styles = StyleSheet.create({
     fontFamily: fonts.nexonMedium,
     fontSize: 14,
   },
-  stubRow: {
-    height: 48,
-    borderRadius: radii.chip,
+  reminderHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    opacity: 0.7,
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  stubText: {
+  /** No gap — a collapsed picker sibling under `gap` left empty space when ON. */
+  reminderBlock: {
+    gap: 0,
+  },
+  reminderDimmed: {
+    opacity: 0.72,
+  },
+  timeRow: {
+    minHeight: 48,
+    borderRadius: radii.chip,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  timeText: {
     fontFamily: fonts.nexonMedium,
-    fontSize: 14,
+    fontSize: 15,
+  },
+  timeChevron: {
+    fontFamily: fonts.nexonRegular,
+    fontSize: 13,
+  },
+  timePicker: {
+    width: '100%',
   },
   segmentRow: {
     position: 'relative',
