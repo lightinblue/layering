@@ -7,6 +7,7 @@ import {
   LayoutChangeEvent,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -106,7 +107,11 @@ export function SettingsSheet({
   const permissionUnavailable = permissionStatus === 'unavailable';
 
   return (
-    <View style={styles.content}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      bounces={false}
+      style={styles.scroll}
+      contentContainerStyle={styles.content}>
       <Text style={[styles.title, { color: colors.black }]}>설정</Text>
 
       {showSubjects ? (
@@ -122,25 +127,6 @@ export function SettingsSheet({
           />
         </View>
       ) : null}
-
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.sectionLabel }]}>
-          복습 주기 설정
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: true }}
-          accessibilityLabel="복습 주기 설정, 업데이트 예정이에요"
-          disabled
-          style={[
-            styles.stubRow,
-            { backgroundColor: colors.surface },
-          ]}>
-          <Text style={[styles.stubText, { color: colors.muted }]}>
-            업데이트 예정이에요
-          </Text>
-        </Pressable>
-      </View>
 
       <View style={styles.field}>
         <Text style={[styles.label, { color: colors.sectionLabel }]}>
@@ -169,6 +155,25 @@ export function SettingsSheet({
             openSystemNotificationSettings();
           }}
         />
+      </View>
+
+      <View style={styles.field}>
+        <Text style={[styles.label, { color: colors.sectionLabel }]}>
+          복습 주기 설정
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: true }}
+          accessibilityLabel="복습 주기 설정, 업데이트 예정이에요"
+          disabled
+          style={[
+            styles.stubRow,
+            { backgroundColor: colors.surface },
+          ]}>
+          <Text style={[styles.stubText, { color: colors.muted }]}>
+            업데이트 예정이에요
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.field}>
@@ -252,7 +257,7 @@ export function SettingsSheet({
           </Text>
         </View>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -628,6 +633,9 @@ function ThemeSwatch({
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    flexGrow: 0,
+  },
   content: {
     paddingHorizontal: 24,
     paddingBottom: 8,
