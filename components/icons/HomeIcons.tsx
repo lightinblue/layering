@@ -182,3 +182,38 @@ export function SoftPlusIcon({
     </Svg>
   );
 }
+
+/**
+ * Camera for day-header planner scan — same stroke language as Calendar/Settings.
+ * Body + lens + top bump; color overrides theme accent for header primary tint.
+ */
+export function CameraIcon({
+  size = 22,
+  color,
+  strokeWidth = FAB_ICON_STROKE,
+}: {
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+}) {
+  const theme = useThemeColors();
+  const stroke = color ?? theme.accentText;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 28 28" fill="none">
+      <Path
+        d="M5.5 10.5h3.2l1.6-2.4h7.4l1.6 2.4H22.5A2.5 2.5 0 0 1 25 13v9.5a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 3 22.5V13a2.5 2.5 0 0 1 2.5-2.5Z"
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle
+        cx="14"
+        cy="17.25"
+        r="4.25"
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+      />
+    </Svg>
+  );
+}

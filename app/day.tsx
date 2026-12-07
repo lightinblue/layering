@@ -29,7 +29,7 @@ import {
   type ConfirmedPlannerStudy,
 } from '@/components/home/PlannerScanSheet';
 import { StudyDayTimeline } from '@/components/home/StudyDayTimeline';
-import { ArrowRightIcon } from '@/components/icons/HomeIcons';
+import { ArrowRightIcon, CameraIcon } from '@/components/icons/HomeIcons';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import type { HomeStudyRow } from '@/constants/home-types';
 import { fonts } from '@/constants/fonts';
@@ -431,13 +431,11 @@ export default function DayTimelineScreen() {
             <DayTitleDate meta={meta} isToday={isToday} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="플래너 사진으로 추가"
-              hitSlop={10}
+              accessibilityLabel="플래너 사진 인식"
+              hitSlop={12}
               onPress={openScan}
               style={styles.scanBtn}>
-              <Text style={[styles.scanBtnText, { color: colors.primary }]}>
-                사진
-              </Text>
+              <CameraIcon size={22} color={colors.primary} />
             </Pressable>
           </View>
         </View>
@@ -573,12 +571,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   scanBtn: {
-    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
     paddingHorizontal: 2,
-  },
-  scanBtnText: {
-    fontFamily: fonts.nexonMedium,
-    fontSize: 15,
+    minWidth: 32,
+    minHeight: 32,
   },
   titleDate: {
     flexDirection: 'row',

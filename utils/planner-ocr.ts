@@ -37,6 +37,8 @@ export async function discardEphemeralImage(uri: string | null | undefined): Pro
     const tmpHints = [
       'ImagePicker',
       'Camera',
+      'ImageManipulator',
+      'manipulate',
       'inbox',
       'tmp',
       'TEMP',

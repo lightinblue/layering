@@ -21,6 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import type { SubjectOption } from '@/components/home/AddStudyForm';
+import { PlannerCropEditor } from '@/components/home/PlannerCropEditor';
 import { fonts } from '@/constants/fonts';
 import { durations } from '@/constants/motion';
 import { radii, subjectColor } from '@/constants/tokens';
@@ -58,7 +59,7 @@ type RowState = ProposedStudyDraft & {
   selected: boolean;
 };
 
-type Phase = 'pick' | 'reading' | 'confirm' | 'empty';
+type Phase = 'pick' | 'crop' | 'reading' | 'confirm' | 'empty';
 
 async function ensureLibraryPermission(): Promise<boolean> {
   const current = await ImagePicker.getMediaLibraryPermissionsAsync();
@@ -75,7 +76,7 @@ async function ensureCameraPermission(): Promise<boolean> {
 }
 
 /**
- * Ephemeral planner photo → on-device OCR → confirm drafts → text-only save.
+ * Ephemeral planner photo → crop → on-device OCR → confirm drafts → text-only save.
  * Never persists the image on a study record.
  */
 export function PlannerScanSheet({
@@ -87,8 +88,10 @@ export function PlannerScanSheet({
   const colors = useThemeColors();
   const [phase, setPhase] = useState<Phase>('pick');
   const [rows, setRows] = useState<RowState[]>([]);
+  const [cropUri, setCropUri] = useState<string | null>(null);
   const aliveRef = useRef(true);
-  const pendingUriRef = useRef<string | null>(null);
+  /** Source / cropped temp URIs still on disk; discarded after OCR or cancel. */
+  const pendingUrisRef = useRef<Set<string>>(new Set());
   const subjectNames = useMemo(
     () => subjects.map((s) => s.name),
     [subjects],
@@ -102,20 +105,42 @@ export function PlannerScanSheet({
   const selectedCount = rows.filter((r) => r.selected).length;
   const unavailableMessage = useMemo(() => ocrUnavailableMessage(), []);
 
+  const trackUri = useCallback((uri: string | null | undefined) => {
+    if (uri) pendingUrisRef.current.add(uri);
+  }, []);
+
+  const discardTracked = useCallback(async (uri: string | null | undefined) => {
+    if (!uri) return;
+    pendingUrisRef.current.delete(uri);
+    await discardEphemeralImage(uri);
+  }, []);
+
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
-      const uri = pendingUriRef.current;
-      pendingUriRef.current = null;
-      if (uri) void discardEphemeralImage(uri);
+      const uris = [...pendingUrisRef.current];
+      pendingUrisRef.current.clear();
+      for (const uri of uris) void discardEphemeralImage(uri);
     };
   }, []);
 
+  const enterCrop = useCallback(
+    (uri: string) => {
+      trackUri(uri);
+      setCropUri(uri);
+      setPhase('crop');
+    },
+    [trackUri],
+  );
+
   const runOcr = useCallback(
     async (uri: string) => {
-      pendingUriRef.current = uri;
-      if (aliveRef.current) setPhase('reading');
+      trackUri(uri);
+      if (aliveRef.current) {
+        setCropUri(null);
+        setPhase('reading');
+      }
       try {
         if (!isPlannerOcrAvailable()) {
           haptics.reject();
@@ -157,11 +182,40 @@ export function PlannerScanSheet({
           setPhase('pick');
         }
       } finally {
-        if (pendingUriRef.current === uri) pendingUriRef.current = null;
-        await discardEphemeralImage(uri);
+        await discardTracked(uri);
       }
     },
-    [defaultStudiedOn, subjectNames, unavailableMessage],
+    [
+      defaultStudiedOn,
+      discardTracked,
+      subjectNames,
+      trackUri,
+      unavailableMessage,
+    ],
+  );
+
+  const cancelCrop = useCallback(async () => {
+    const uri = cropUri;
+    setCropUri(null);
+    await discardTracked(uri);
+    if (!aliveRef.current) return;
+    setPhase('pick');
+  }, [cropUri, discardTracked]);
+
+  const confirmCrop = useCallback(
+    async (croppedUri: string) => {
+      const sourceUri = cropUri;
+      setCropUri(null);
+      trackUri(croppedUri);
+      // Drop the full-frame picker/camera copy; OCR uses the crop only.
+      await discardTracked(sourceUri);
+      if (!aliveRef.current) {
+        await discardTracked(croppedUri);
+        return;
+      }
+      await runOcr(croppedUri);
+    },
+    [cropUri, discardTracked, runOcr, trackUri],
   );
 
   const pickLibrary = useCallback(async () => {
@@ -181,8 +235,8 @@ export function PlannerScanSheet({
     });
     if (result.canceled || !aliveRef.current) return;
     const uri = result.assets[0]?.uri;
-    if (uri) await runOcr(uri);
-  }, [runOcr]);
+    if (uri) enterCrop(uri);
+  }, [enterCrop]);
 
   const pickCamera = useCallback(async () => {
     const ok = await ensureCameraPermission();
@@ -201,8 +255,8 @@ export function PlannerScanSheet({
     });
     if (result.canceled || !aliveRef.current) return;
     const uri = result.assets[0]?.uri;
-    if (uri) await runOcr(uri);
-  }, [runOcr]);
+    if (uri) enterCrop(uri);
+  }, [enterCrop]);
 
   const openSourceMenu = useCallback(() => {
     if (!isPlannerOcrAvailable()) {
@@ -298,21 +352,45 @@ export function PlannerScanSheet({
   }, [defaultStudiedOn, onConfirm, rows]);
 
   const retryPick = useCallback(() => {
+    const leftover = cropUri;
+    setCropUri(null);
     setRows([]);
     setPhase('pick');
+    if (leftover) void discardTracked(leftover);
     openSourceMenu();
-  }, [openSourceMenu]);
+  }, [cropUri, discardTracked, openSourceMenu]);
+
+  const sheetTitle =
+    phase === 'crop' ? '영역 자르기' : '플래너 사진 인식';
 
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
       bounces={false}
+      scrollEnabled={phase !== 'crop'}
       style={styles.scroll}
       contentContainerStyle={[styles.content, { backgroundColor: colors.white }]}>
-      <Text style={[styles.title, { color: colors.black }]}>플래너 사진 인식</Text>
-      <Text style={[styles.privacy, { color: colors.muted }]}>
-        {OCR_PRIVACY_NOTE}
-      </Text>
+      <Text style={[styles.title, { color: colors.black }]}>{sheetTitle}</Text>
+      {phase === 'crop' ? null : (
+        <Text style={[styles.privacy, { color: colors.muted }]}>
+          {OCR_PRIVACY_NOTE}
+        </Text>
+      )}
+
+      {phase === 'crop' && cropUri ? (
+        <PlannerCropEditor
+          key={cropUri}
+          uri={cropUri}
+          onCancel={() => {
+            void cancelCrop().then(() => {
+              if (aliveRef.current) openSourceMenu();
+            });
+          }}
+          onConfirm={(croppedUri) => {
+            void confirmCrop(croppedUri);
+          }}
+        />
+      ) : null}
 
       {phase === 'reading' ? (
         <Animated.View
