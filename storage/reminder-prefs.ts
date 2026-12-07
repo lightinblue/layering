@@ -7,15 +7,18 @@ import {
 import { STORAGE_KEYS } from '@/storage/keys';
 
 /**
- * Daily reminder wall-clock time (local).
+ * Daily reminder wall-clock time + on/off (local).
  * Local AsyncStorage mirror; also synced via KVS `prefs`.
  */
 export type ReminderPrefs = {
+  /** When false, cancel local schedule but keep hour/minute. Default true. */
+  enabled: boolean;
   hour: number;
   minute: number;
 };
 
 export const DEFAULT_REMINDER_PREFS: ReminderPrefs = {
+  enabled: true,
   hour: DEFAULT_REMINDER_HOUR,
   minute: DEFAULT_REMINDER_MINUTE,
 };
@@ -27,10 +30,16 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return n;
 }
 
+function parseEnabled(raw: unknown): boolean {
+  if (typeof raw === 'boolean') return raw;
+  return DEFAULT_REMINDER_PREFS.enabled;
+}
+
 export function normalizeReminderPrefs(raw: unknown): ReminderPrefs {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_REMINDER_PREFS };
   const obj = raw as Record<string, unknown>;
   return {
+    enabled: parseEnabled(obj.enabled ?? obj.reminderEnabled),
     hour: clampInt(obj.hour ?? obj.reminderHour, 0, 23, DEFAULT_REMINDER_HOUR),
     minute: clampInt(
       obj.minute ?? obj.reminderMinute,

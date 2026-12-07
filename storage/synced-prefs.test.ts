@@ -13,6 +13,7 @@ describe('normalizeSyncedPrefsBody', () => {
       weekStartsOn: 0,
       themePrimary: '#1991ff',
       themeId: 'multicolor',
+      reminderEnabled: true,
       reminderHour: 19,
       reminderMinute: 0,
     });
@@ -24,6 +25,7 @@ describe('normalizeSyncedPrefsBody', () => {
         weekStartsOn: 1,
         themeId: 'forest',
         themePrimary: '#45c775',
+        reminderEnabled: false,
         reminderHour: 21,
         reminderMinute: 30,
       }),
@@ -31,6 +33,7 @@ describe('normalizeSyncedPrefsBody', () => {
       weekStartsOn: 1,
       themePrimary: '#45c775',
       themeId: 'forest',
+      reminderEnabled: false,
       reminderHour: 21,
       reminderMinute: 30,
     });
@@ -61,6 +64,7 @@ describe('normalizeSyncedPrefsBody', () => {
       weekStartsOn: 0,
       themePrimary: '#ef5b7a',
       themeId: 'lilac',
+      reminderEnabled: true,
       reminderHour: 19,
       reminderMinute: 0,
     });

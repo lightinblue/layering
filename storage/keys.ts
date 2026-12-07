@@ -20,7 +20,7 @@ export const STORAGE_KEYS = {
    */
   calendarPrefs: '@bokbok/calendar-prefs/v1',
   /**
-   * Daily reminder `{ hour, minute }` (local wall clock).
+   * Daily reminder `{ enabled, hour, minute }` (local wall clock).
    * Local mirror; also synced via KVS `prefs`.
    */
   reminderPrefs: '@bokbok/reminder-prefs/v1',
@@ -42,7 +42,7 @@ export const KVS_KEYS = {
   monthPrefix: 'rec/',
   /**
    * Device settings JSON (`SyncedPrefsPayload`): weekStartsOn, themePrimary,
-   * themeId, reminderHour, reminderMinute.
+   * themeId, reminderEnabled, reminderHour, reminderMinute.
    * Subject chip colors stay on `subjects` (remapped when themeId changes).
    */
   prefs: 'prefs',
