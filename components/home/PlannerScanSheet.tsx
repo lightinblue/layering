@@ -309,32 +309,59 @@ export function PlannerScanSheet({
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   }, []);
 
-  const cycleSubject = useCallback(
+  const pickSubjectForRow = useCallback(
     (id: string) => {
       if (subjects.length === 0) return;
       haptics.select();
-      setRows((prev) =>
-        prev.map((r) => {
-          if (r.id !== id) return r;
-          const idx = r.subject
-            ? subjects.findIndex((s) => s.name === r.subject)
-            : -1;
-          const next = subjects[(idx + 1) % subjects.length];
-          return { ...r, subject: next?.name ?? null };
-        }),
+      const apply = (name: string) => {
+        if (!aliveRef.current) return;
+        updateRow(id, { subject: name });
+      };
+      const names = subjects.map((s) => s.name);
+      if (Platform.OS === 'ios') {
+        ActionSheetIOS.showActionSheetWithOptions(
+          {
+            title: '과목 선택',
+            options: ['취소', ...names],
+            cancelButtonIndex: 0,
+          },
+          (buttonIndex) => {
+            if (buttonIndex == null || buttonIndex <= 0) return;
+            const name = names[buttonIndex - 1];
+            if (name) apply(name);
+          },
+        );
+        return;
+      }
+      Alert.alert(
+        '과목 선택',
+        undefined,
+        [
+          ...names.map((name) => ({
+            text: name,
+            onPress: () => apply(name),
+          })),
+          { text: '취소', style: 'cancel' as const },
+        ],
       );
     },
-    [subjects],
+    [subjects, updateRow],
   );
 
   const handleConfirm = useCallback(() => {
     const chosen: ConfirmedPlannerStudy[] = [];
+    // Day sheet already owns the study date — ignore per-draft OCR dates.
+    const studiedOn = defaultStudiedOn;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(studiedOn)) {
+      haptics.reject();
+      Alert.alert('확인', '날짜를 확인할 수 없어요. 하루 화면에서 다시 열어 주세요.');
+      return;
+    }
     for (const row of rows) {
       if (!row.selected) continue;
       const title = row.title.trim().slice(0, MAX_STUDY_TITLE_LENGTH);
       const subject = row.subject?.trim() ?? '';
-      const studiedOn = row.studiedOn?.trim() ?? defaultStudiedOn;
-      if (!title || !subject || !/^\d{4}-\d{2}-\d{2}$/.test(studiedOn)) {
+      if (!title || !subject) {
         continue;
       }
       chosen.push({ subject, title, studiedOn });
@@ -479,8 +506,8 @@ export function PlannerScanSheet({
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`과목 ${row.subject ?? '없음'}, 바꾸기`}
-                  onPress={() => cycleSubject(row.id)}
+                  accessibilityLabel={`과목 ${row.subject ?? '없음'}, 목록에서 고르기`}
+                  onPress={() => pickSubjectForRow(row.id)}
                   style={[
                     styles.subjectChip,
                     {
@@ -517,19 +544,6 @@ export function PlannerScanSheet({
                 style={[
                   styles.titleInput,
                   { color: colors.body, backgroundColor: colors.white },
-                ]}
-              />
-              <TextInput
-                value={row.studiedOn ?? ''}
-                onChangeText={(studiedOn) => updateRow(row.id, { studiedOn })}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={colors.mutedLight}
-                autoCapitalize="none"
-                autoCorrect={false}
-                accessibilityLabel="공부한 날짜"
-                style={[
-                  styles.dateInput,
-                  { color: colors.muted, backgroundColor: colors.white },
                 ]}
               />
             </View>
@@ -637,13 +651,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontFamily: fonts.nexonMedium,
     fontSize: 14,
-  },
-  dateInput: {
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontFamily: fonts.nexonMedium,
-    fontSize: 13,
   },
   actionRow: {
     flexDirection: 'row',

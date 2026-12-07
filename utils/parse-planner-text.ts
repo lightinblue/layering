@@ -106,7 +106,22 @@ function isNoiseLine(line: string): boolean {
     return true;
   }
   if (/^(am|pm|오전|오후|메모|note)$/i.test(line)) return true;
+  // Day planner section chips: "+ 오전 공부", "오후 공부", etc.
+  if (/^[＋+]?\s*(오전|오후)(\s*공부)?$/u.test(line)) return true;
+  if (/^[＋+]\s*(오전|오후).{0,8}$/u.test(line)) return true;
   return false;
+}
+
+/** True when a cleaned line is only a known subject chip (empty title). */
+function isSubjectOnlyLine(
+  cleaned: string,
+  subjectNames: readonly string[],
+): string | null {
+  const prefix = matchSubjectPrefix(cleaned, subjectNames);
+  if (!prefix.subject) return null;
+  const title = prefix.title.replace(/^[:：\-–—\s|/]+/u, '').trim();
+  if (title) return null;
+  return prefix.subject;
 }
 
 function newDraftId(): string {
@@ -169,26 +184,45 @@ export function parsePlannerTextToDrafts(
 ): ProposedStudyDraft[] {
   const now = options.now ?? new Date();
   const floor = options.ocrConfidenceFloor ?? DEFAULT_OCR_CONFIDENCE_FLOOR;
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => stripDecorators(l))
-    .filter((l) => !isNoiseLine(l));
+  // Keep noise lines in the walk so section headers can clear a pending chip.
+  const lines = rawText.split(/\r?\n/).map((l) => stripDecorators(l));
 
   const drafts: ProposedStudyDraft[] = [];
   const seen = new Set<string>();
   // Date-only header lines set context for following rows (common planner layout).
   let currentDate = options.defaultStudiedOn;
+  /**
+   * Vision often returns subject chip + title as two left→right observations
+   * on the same row (chip, then title). Carry the chip until the title line.
+   */
+  let pendingSubject: string | null = null;
+  let pendingSubjectSource: string | null = null;
 
   for (const sourceLine of lines) {
+    if (!sourceLine) continue;
     const { dateKey, rest } = extractDate(sourceLine, now);
     const cleaned = stripDecorators(rest);
 
     if (dateKey && isNoiseLine(cleaned)) {
       currentDate = dateKey;
+      pendingSubject = null;
+      pendingSubjectSource = null;
       continue;
     }
 
-    if (isNoiseLine(cleaned)) continue;
+    if (isNoiseLine(cleaned)) {
+      // "+ 오전 공부" etc. — drop orphan chips so the next row starts clean.
+      pendingSubject = null;
+      pendingSubjectSource = null;
+      continue;
+    }
+
+    const subjectOnly = isSubjectOnlyLine(cleaned, options.subjectNames);
+    if (subjectOnly) {
+      pendingSubject = subjectOnly;
+      pendingSubjectSource = sourceLine;
+      continue;
+    }
 
     const prefix = matchSubjectPrefix(cleaned, options.subjectNames);
     let subject = prefix.subject;
@@ -202,6 +236,15 @@ export function parsePlannerTextToDrafts(
       }
     }
 
+    // Title-only line after a subject chip observation.
+    let pairedSource: string | null = null;
+    if (!subject && pendingSubject) {
+      subject = pendingSubject;
+      pairedSource = pendingSubjectSource;
+    }
+    pendingSubject = null;
+    pendingSubjectSource = null;
+
     if (!title) continue;
     // Cap title length soft — persist layer clamps to 40.
     if (title.length > 80) title = title.slice(0, 80).trim();
@@ -214,7 +257,14 @@ export function parsePlannerTextToDrafts(
     seen.add(key);
 
     const ocrScore = lookupOcrConfidence(sourceLine, options.ocrConfidenceByLine);
-    const ocrLow = typeof ocrScore === 'number' && ocrScore < floor;
+    const chipScore = pairedSource
+      ? lookupOcrConfidence(pairedSource, options.ocrConfidenceByLine)
+      : undefined;
+    const worstOcr = [ocrScore, chipScore].filter(
+      (n): n is number => typeof n === 'number',
+    );
+    const ocrLow =
+      worstOcr.length > 0 && Math.min(...worstOcr) < floor;
     const confidence: ProposedStudyDraft['confidence'] =
       subject && title.length >= 2 && !ocrLow ? 'high' : 'low';
 
@@ -224,7 +274,7 @@ export function parsePlannerTextToDrafts(
       title,
       studiedOn,
       confidence,
-      sourceLine,
+      sourceLine: pairedSource ? `${pairedSource} ${sourceLine}` : sourceLine,
     });
   }
 
