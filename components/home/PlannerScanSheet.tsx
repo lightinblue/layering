@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -27,6 +27,7 @@ import { radii, subjectColor } from '@/constants/tokens';
 import { MAX_STUDY_TITLE_LENGTH } from '@/storage/app-data';
 import { useThemeColors } from '@/theme/ThemeProvider';
 import {
+  ocrConfidenceMapFromBlocks,
   parsePlannerTextToDrafts,
   type ProposedStudyDraft,
 } from '@/utils/parse-planner-text';
@@ -34,7 +35,7 @@ import {
   discardEphemeralImage,
   isPlannerOcrAvailable,
   OCR_PRIVACY_NOTE,
-  OCR_UNAVAILABLE_MESSAGE,
+  ocrUnavailableMessage,
   recognizePlannerImage,
 } from '@/utils/planner-ocr';
 import { haptics } from '@/utils/haptics';
@@ -86,6 +87,8 @@ export function PlannerScanSheet({
   const colors = useThemeColors();
   const [phase, setPhase] = useState<Phase>('pick');
   const [rows, setRows] = useState<RowState[]>([]);
+  const aliveRef = useRef(true);
+  const pendingUriRef = useRef<string | null>(null);
   const subjectNames = useMemo(
     () => subjects.map((s) => s.name),
     [subjects],
@@ -97,21 +100,35 @@ export function PlannerScanSheet({
   }, [subjects]);
 
   const selectedCount = rows.filter((r) => r.selected).length;
+  const unavailableMessage = useMemo(() => ocrUnavailableMessage(), []);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      const uri = pendingUriRef.current;
+      pendingUriRef.current = null;
+      if (uri) void discardEphemeralImage(uri);
+    };
+  }, []);
 
   const runOcr = useCallback(
     async (uri: string) => {
-      setPhase('reading');
+      pendingUriRef.current = uri;
+      if (aliveRef.current) setPhase('reading');
       try {
         if (!isPlannerOcrAvailable()) {
           haptics.reject();
-          Alert.alert('사진 인식', OCR_UNAVAILABLE_MESSAGE);
-          setPhase('pick');
+          Alert.alert('사진 인식', unavailableMessage);
+          if (aliveRef.current) setPhase('pick');
           return;
         }
         const result = await recognizePlannerImage(uri);
+        if (!aliveRef.current) return;
         const drafts = parsePlannerTextToDrafts(result.text, {
           subjectNames,
           defaultStudiedOn,
+          ocrConfidenceByLine: ocrConfidenceMapFromBlocks(result.blocks),
         });
         if (drafts.length === 0) {
           haptics.reject();
@@ -130,18 +147,21 @@ export function PlannerScanSheet({
       } catch (err) {
         console.warn('[planner-ocr] recognize failed', err);
         haptics.reject();
-        Alert.alert(
-          '사진 인식',
-          err instanceof Error && err.message === 'OCR_UNAVAILABLE'
-            ? OCR_UNAVAILABLE_MESSAGE
-            : '글자를 읽지 못했어요. 다른 사진으로 다시 해 보세요.',
-        );
-        setPhase('pick');
+        if (aliveRef.current) {
+          Alert.alert(
+            '사진 인식',
+            err instanceof Error && err.message === 'OCR_UNAVAILABLE'
+              ? unavailableMessage
+              : '글자를 읽지 못했어요. 다른 사진으로 다시 해 보세요.',
+          );
+          setPhase('pick');
+        }
       } finally {
+        if (pendingUriRef.current === uri) pendingUriRef.current = null;
         await discardEphemeralImage(uri);
       }
     },
-    [defaultStudiedOn, subjectNames],
+    [defaultStudiedOn, subjectNames, unavailableMessage],
   );
 
   const pickLibrary = useCallback(async () => {
@@ -159,7 +179,7 @@ export function PlannerScanSheet({
       quality: 0.9,
       exif: false,
     });
-    if (result.canceled) return;
+    if (result.canceled || !aliveRef.current) return;
     const uri = result.assets[0]?.uri;
     if (uri) await runOcr(uri);
   }, [runOcr]);
@@ -179,7 +199,7 @@ export function PlannerScanSheet({
       quality: 0.9,
       exif: false,
     });
-    if (result.canceled) return;
+    if (result.canceled || !aliveRef.current) return;
     const uri = result.assets[0]?.uri;
     if (uri) await runOcr(uri);
   }, [runOcr]);
@@ -187,7 +207,15 @@ export function PlannerScanSheet({
   const openSourceMenu = useCallback(() => {
     if (!isPlannerOcrAvailable()) {
       haptics.reject();
-      Alert.alert('사진 인식', OCR_UNAVAILABLE_MESSAGE);
+      Alert.alert('사진 인식', unavailableMessage);
+      return;
+    }
+    if (subjects.length === 0) {
+      haptics.reject();
+      Alert.alert(
+        '과목 필요',
+        '설정에서 과목을 먼저 추가한 뒤 플래너 사진을 읽어 주세요.',
+      );
       return;
     }
     haptics.select();
@@ -198,6 +226,7 @@ export function PlannerScanSheet({
           cancelButtonIndex: 0,
         },
         (buttonIndex) => {
+          if (!aliveRef.current) return;
           if (buttonIndex === 1) void pickLibrary();
           if (buttonIndex === 2) void pickCamera();
         },
@@ -209,7 +238,7 @@ export function PlannerScanSheet({
       { text: '카메라', onPress: () => void pickCamera() },
       { text: '취소', style: 'cancel' },
     ]);
-  }, [pickCamera, pickLibrary]);
+  }, [pickCamera, pickLibrary, subjects.length, unavailableMessage]);
 
   useEffect(() => {
     // Auto-open picker once when sheet mounts in pick phase.
@@ -268,6 +297,12 @@ export function PlannerScanSheet({
     onConfirm(chosen);
   }, [defaultStudiedOn, onConfirm, rows]);
 
+  const retryPick = useCallback(() => {
+    setRows([]);
+    setPhase('pick');
+    openSourceMenu();
+  }, [openSourceMenu]);
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -282,7 +317,8 @@ export function PlannerScanSheet({
       {phase === 'reading' ? (
         <Animated.View
           entering={FadeIn.duration(durations.fadeIn)}
-          style={styles.centerBlock}>
+          style={styles.centerBlock}
+          accessibilityLiveRegion="polite">
           <ActivityIndicator color={colors.primary} />
           <Text style={[styles.status, { color: colors.muted }]}>
             글자를 읽는 중이에요
@@ -299,9 +335,14 @@ export function PlannerScanSheet({
             accessibilityLabel="플래너 사진 선택"
             onPress={openSourceMenu}
             style={[styles.primaryBtn, { backgroundColor: colors.primary }]}>
-            <Text style={styles.primaryBtnText}>사진 선택</Text>
+            <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
+              사진 선택
+            </Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={onClose}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="닫기"
+            onPress={onClose}>
             <Text style={[styles.link, { color: colors.muted }]}>닫기</Text>
           </Pressable>
         </Animated.View>
@@ -314,14 +355,23 @@ export function PlannerScanSheet({
           <Text style={[styles.status, { color: colors.body }]}>
             공부 기록으로 읽을 줄이 없어요
           </Text>
+          <Text style={[styles.emptyHint, { color: colors.muted }]}>
+            글자가 또렷한 플래너 사진으로 다시 해 보세요.
+          </Text>
           <Pressable
             accessibilityRole="button"
-            onPress={() => {
-              setPhase('pick');
-              openSourceMenu();
-            }}
+            accessibilityLabel="다시 찍기"
+            onPress={retryPick}
             style={[styles.primaryBtn, { backgroundColor: colors.primary }]}>
-            <Text style={styles.primaryBtnText}>다시 찍기</Text>
+            <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
+              다시 찍기
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="닫기"
+            onPress={onClose}>
+            <Text style={[styles.link, { color: colors.muted }]}>닫기</Text>
           </Pressable>
         </Animated.View>
       ) : null}
@@ -345,10 +395,13 @@ export function PlannerScanSheet({
                   value={row.selected}
                   onValueChange={(selected) => updateRow(row.id, { selected })}
                   trackColor={{ false: colors.mutedLight, true: colors.primary }}
+                  accessibilityLabel={
+                    row.selected ? '저장에서 빼기' : '저장에 넣기'
+                  }
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="과목 바꾸기"
+                  accessibilityLabel={`과목 ${row.subject ?? '없음'}, 바꾸기`}
                   onPress={() => cycleSubject(row.id)}
                   style={[
                     styles.subjectChip,
@@ -365,7 +418,9 @@ export function PlannerScanSheet({
                   </Text>
                 </Pressable>
                 {row.confidence === 'low' ? (
-                  <Text style={[styles.lowTag, { color: colors.muted }]}>
+                  <Text
+                    style={[styles.lowTag, { color: colors.muted }]}
+                    accessibilityLabel="확인 필요">
                     확인 필요
                   </Text>
                 ) : null}
@@ -380,6 +435,7 @@ export function PlannerScanSheet({
                 placeholder="학습 내용"
                 placeholderTextColor={colors.mutedLight}
                 maxLength={MAX_STUDY_TITLE_LENGTH}
+                accessibilityLabel="학습 내용"
                 style={[
                   styles.titleInput,
                   { color: colors.body, backgroundColor: colors.white },
@@ -392,6 +448,7 @@ export function PlannerScanSheet({
                 placeholderTextColor={colors.mutedLight}
                 autoCapitalize="none"
                 autoCorrect={false}
+                accessibilityLabel="공부한 날짜"
                 style={[
                   styles.dateInput,
                   { color: colors.muted, backgroundColor: colors.white },
@@ -403,11 +460,8 @@ export function PlannerScanSheet({
           <View style={styles.actionRow}>
             <Pressable
               accessibilityRole="button"
-              onPress={() => {
-                setRows([]);
-                setPhase('pick');
-                openSourceMenu();
-              }}
+              accessibilityLabel="다시 선택"
+              onPress={retryPick}
               style={[styles.secondaryBtn, { backgroundColor: colors.surface }]}>
               <Text style={[styles.secondaryBtnText, { color: colors.muted }]}>
                 다시
@@ -415,10 +469,12 @@ export function PlannerScanSheet({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${selectedCount}개 저장`}
+              accessibilityLabel={
+                selectedCount > 0 ? `${selectedCount}개 저장` : '저장'
+              }
               onPress={handleConfirm}
               style={[styles.primaryBtn, { backgroundColor: colors.primary, flex: 1 }]}>
-              <Text style={styles.primaryBtnText}>
+              <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
                 {selectedCount > 0 ? `${selectedCount}개 저장` : '저장'}
               </Text>
             </Pressable>
@@ -455,6 +511,13 @@ const styles = StyleSheet.create({
   status: {
     fontFamily: fonts.nexonMedium,
     fontSize: 14,
+  },
+  emptyHint: {
+    fontFamily: fonts.nexonMedium,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    paddingHorizontal: 12,
   },
   confirmBlock: {
     gap: 10,
@@ -520,7 +583,6 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontFamily: fonts.nexonMedium,
     fontSize: 15,
-    color: '#FFFFFF',
   },
   secondaryBtn: {
     height: 48,

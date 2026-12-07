@@ -113,12 +113,9 @@ public class PlannerOcrModule: Module {
       throw PlannerOcrError.imageLoadFailed
     }
 
-    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-    let orientationRaw = properties?[kCGImagePropertyOrientation] as? UInt32
-    let orientation = CGImagePropertyOrientation(rawValue: orientationRaw ?? 1) ?? .up
-
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
+      // Bake EXIF orientation into pixels; pair with .up for Vision below.
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceThumbnailMaxPixelSize: maxImageDimension,
       kCGImageSourceShouldCacheImmediately: true,
@@ -127,6 +124,6 @@ public class PlannerOcrModule: Module {
     guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
       throw PlannerOcrError.imageLoadFailed
     }
-    return (cgImage, orientation)
+    return (cgImage, .up)
   }
 }

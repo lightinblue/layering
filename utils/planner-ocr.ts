@@ -34,7 +34,17 @@ export async function discardEphemeralImage(uri: string | null | undefined): Pro
   try {
     // Only delete cache / temporary picker copies — never touch documentDirectory studies.
     const cache = FileSystem.cacheDirectory;
-    const tmpHints = ['ImagePicker', 'Camera', 'inbox', 'tmp', 'TEMP'];
+    const tmpHints = [
+      'ImagePicker',
+      'Camera',
+      'inbox',
+      'tmp',
+      'TEMP',
+      'Caches',
+      'cache',
+      'ReactNative',
+      'ExponentExperienceData',
+    ];
     const inCache = Boolean(cache && uri.startsWith(cache));
     const looksTemp = tmpHints.some((h) => uri.includes(h));
     if (!inCache && !looksTemp) return;
@@ -47,6 +57,18 @@ export async function discardEphemeralImage(uri: string | null | undefined): Pro
   }
 }
 
+/** Platform-aware copy when native Vision is missing (Expo Go / Android / web). */
+export function ocrUnavailableMessage(): string {
+  if (Platform.OS === 'android') {
+    return '지금은 iPhone에서만 사진으로 공부 기록을 만들 수 있어요.';
+  }
+  if (Platform.OS === 'web') {
+    return '웹에서는 사진 인식을 쓸 수 없어요. iPhone 앱에서 해 주세요.';
+  }
+  return '사진으로 공부 기록을 만들려면 네이티브 빌드가 필요해요. TestFlight나 개발 클라이언트를 써 주세요.';
+}
+
+/** @deprecated Prefer ocrUnavailableMessage() for platform-specific copy. */
 export const OCR_UNAVAILABLE_MESSAGE =
   '사진으로 공부 기록을 만들려면 네이티브 빌드가 필요해요. TestFlight나 개발 클라이언트를 써 주세요.';
 

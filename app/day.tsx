@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -125,6 +126,8 @@ export default function DayTimelineScreen() {
   const [editKey, setEditKey] = useState(0);
   const [editingStudy, setEditingStudy] = useState<HomeStudyRow | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  /** Remount scan sheet each open so prior OCR state cannot linger in Modal. */
+  const [scanKey, setScanKey] = useState(0);
   /** Avoid stale closures on rapid inline adds (iPad double-commit). */
   const appDataRef = useRef<AppData | null>(null);
 
@@ -189,6 +192,7 @@ export default function DayTimelineScreen() {
 
   const openScan = useCallback(() => {
     haptics.select();
+    setScanKey((k) => k + 1);
     setScanOpen(true);
   }, []);
 
@@ -201,8 +205,10 @@ export default function DayTimelineScreen() {
       }
       let next = data;
       let added = 0;
+      let skippedCap = 0;
       for (const row of rows) {
         if (countActiveOnDay(next, row.studiedOn) >= TIMELINE_MAX_STUDIES_PER_DAY) {
+          skippedCap += 1;
           continue;
         }
         const before = next.records.length;
@@ -216,11 +222,22 @@ export default function DayTimelineScreen() {
       }
       if (added === 0) {
         haptics.reject();
-        setScanOpen(false);
+        Alert.alert(
+          '저장',
+          skippedCap > 0
+            ? '그날 공부 기록이 이미 가득 차서 저장하지 못했어요.'
+            : '저장할 수 있는 항목이 없어요.',
+        );
         return;
       }
       void persist(next);
       setScanOpen(false);
+      if (skippedCap > 0) {
+        Alert.alert(
+          '일부만 저장',
+          `${added}개는 저장했고, 가득 찬 날 ${skippedCap}개는 건너뛰었어요.`,
+        );
+      }
     },
     [persist],
   );
@@ -477,6 +494,7 @@ export default function DayTimelineScreen() {
         visible={scanOpen}
         onClose={() => setScanOpen(false)}>
         <PlannerScanSheet
+          key={scanKey}
           defaultStudiedOn={dateKey}
           subjects={subjects}
           onConfirm={onConfirmScan}
