@@ -5,9 +5,14 @@
  * Tip prebuild must produce only `layering` + `todayreview`.
  * `HelloWorld` comes from `@bacons/apple-targets/prebuild-blank.tgz`
  * (dev-only RN-free template) — never use that template for TestFlight.
+ *
+ * Also requires modules/planner-ocr/ios/PlannerOcr.podspec — without it,
+ * expo-modules-autolinking search finds the module but resolve drops it,
+ * so Device Run still hits the OCR_UNAVAILABLE stub.
  */
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
 const iosDir = path.join(root, 'ios');
@@ -15,6 +20,43 @@ const iosDir = path.join(root, 'ios');
 function fail(msg) {
   console.error(`verify-ios-targets: ${msg}`);
   process.exit(1);
+}
+
+const plannerPodspec = path.join(
+  root,
+  'modules/planner-ocr/ios/PlannerOcr.podspec',
+);
+if (!fs.existsSync(plannerPodspec)) {
+  fail(
+    'modules/planner-ocr/ios/PlannerOcr.podspec missing — iOS autolinking will skip PlannerOcr.',
+  );
+}
+
+const resolve = spawnSync(
+  'npx',
+  ['expo-modules-autolinking', 'resolve', '--platform', 'ios', '--json'],
+  { cwd: root, encoding: 'utf8' },
+);
+if (resolve.status === 0) {
+  try {
+    const parsed = JSON.parse(resolve.stdout);
+    const names = (parsed.modules || []).map((m) => m.packageName);
+    if (!names.includes('planner-ocr')) {
+      fail(
+        'expo-modules-autolinking resolve --platform ios does not include planner-ocr. ' +
+          'Check PlannerOcr.podspec and expo-module.config.json.',
+      );
+    }
+  } catch (err) {
+    console.warn(
+      'verify-ios-targets: could not parse autolinking resolve output; skipping PlannerOcr check.',
+      err instanceof Error ? err.message : err,
+    );
+  }
+} else {
+  console.warn(
+    'verify-ios-targets: expo-modules-autolinking resolve failed; skipping PlannerOcr check.',
+  );
 }
 
 if (!fs.existsSync(iosDir)) {
