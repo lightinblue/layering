@@ -97,8 +97,8 @@ export async function cancelDailyReminder(): Promise<void> {
 }
 
 /**
- * Replace the daily local notification for `prefs` when permission is granted.
- * Cancels when not granted so a denied device does not keep a stale schedule.
+ * Replace the daily local notification for `prefs` when enabled + granted.
+ * Cancels when disabled or permission denied (time prefs stay in storage).
  */
 export async function syncDailyReminderSchedule(
   prefs: ReminderPrefs,
@@ -107,7 +107,7 @@ export async function syncDailyReminderSchedule(
   if (Platform.OS === 'web') return;
   ensureReminderNotificationHandler();
   await cancelDailyReminder();
-  if (permission !== 'granted') return;
+  if (!prefs.enabled || permission !== 'granted') return;
 
   await ensureAndroidChannel();
   await Notifications.scheduleNotificationAsync({

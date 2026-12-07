@@ -6,19 +6,32 @@ import {
 } from '@/storage/reminder-prefs';
 
 describe('normalizeReminderPrefs', () => {
-  it('defaults missing / invalid values to 19:00', () => {
-    expect(normalizeReminderPrefs(null)).toEqual({ hour: 19, minute: 0 });
-    expect(normalizeReminderPrefs({})).toEqual({ hour: 19, minute: 0 });
+  it('defaults missing / invalid values to enabled 19:00', () => {
+    expect(normalizeReminderPrefs(null)).toEqual({
+      enabled: true,
+      hour: 19,
+      minute: 0,
+    });
+    expect(normalizeReminderPrefs({})).toEqual({
+      enabled: true,
+      hour: 19,
+      minute: 0,
+    });
     expect(normalizeReminderPrefs({ hour: 99, minute: -1 })).toEqual({
+      enabled: true,
       hour: 19,
       minute: 0,
     });
   });
 
-  it('accepts synced-prefs field names', () => {
+  it('accepts synced-prefs field names including off', () => {
     expect(
-      normalizeReminderPrefs({ reminderHour: 8, reminderMinute: 5 }),
-    ).toEqual({ hour: 8, minute: 5 });
+      normalizeReminderPrefs({
+        reminderEnabled: false,
+        reminderHour: 8,
+        reminderMinute: 5,
+      }),
+    ).toEqual({ enabled: false, hour: 8, minute: 5 });
   });
 });
 

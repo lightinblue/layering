@@ -9,6 +9,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -68,9 +69,11 @@ export function SettingsSheet({
   const { colors, themeId, setTheme } = useTheme();
   const { weekStartsOn, setWeekStartsOn } = useCalendarPrefs();
   const {
+    enabled: reminderEnabled,
     hour,
     minute,
     permissionStatus,
+    setReminderEnabled,
     setReminderTime,
     promptPermissionIfNeeded,
     openSystemNotificationSettings,
@@ -85,10 +88,14 @@ export function SettingsSheet({
     onRemoveSubject != null &&
     onReorderSubjects != null;
 
-  // Contextual permission ask when Settings opens (default reminder is on).
+  // Contextual permission ask when Settings opens (only if reminder is on).
   useEffect(() => {
     void promptPermissionIfNeeded();
   }, [promptPermissionIfNeeded]);
+
+  useEffect(() => {
+    if (!reminderEnabled) setTimePickerOpen(false);
+  }, [reminderEnabled]);
 
   const run = async (kind: 'seed' | 'reset') => {
     if (busy) return;
@@ -129,14 +136,32 @@ export function SettingsSheet({
       ) : null}
 
       <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.sectionLabel }]}>
-          매일 알림
-        </Text>
+        <View style={styles.reminderHeader}>
+          <Text style={[styles.label, { color: colors.sectionLabel }]}>
+            매일 알림
+          </Text>
+          <Switch
+            accessibilityLabel="매일 알림"
+            accessibilityState={{ checked: reminderEnabled }}
+            value={reminderEnabled}
+            onValueChange={(next) => {
+              haptics.themePick();
+              void setReminderEnabled(next);
+            }}
+            trackColor={{
+              false: colors.mutedLight,
+              true: colors.primary,
+            }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor={colors.mutedLight}
+          />
+        </View>
         <ReminderTimeField
           label={reminderLabel}
           hour={hour}
           minute={minute}
           open={timePickerOpen}
+          enabled={reminderEnabled}
           surface={colors.surface}
           ink={colors.black}
           muted={colors.muted}
@@ -144,6 +169,7 @@ export function SettingsSheet({
           denied={permissionDenied}
           unavailable={permissionUnavailable}
           onToggleOpen={() => {
+            if (!reminderEnabled) return;
             haptics.themePick();
             setTimePickerOpen((v) => !v);
           }}
@@ -285,6 +311,7 @@ function ReminderTimeField({
   hour,
   minute,
   open,
+  enabled,
   surface,
   ink,
   muted,
@@ -299,6 +326,7 @@ function ReminderTimeField({
   hour: number;
   minute: number;
   open: boolean;
+  enabled: boolean;
   surface: string;
   ink: string;
   muted: string;
@@ -312,8 +340,8 @@ function ReminderTimeField({
   const expand = useSharedValue(open ? 1 : 0);
 
   useEffect(() => {
-    expand.value = withTiming(open ? 1 : 0, PICKER_EXPAND);
-  }, [expand, open]);
+    expand.value = withTiming(open && enabled ? 1 : 0, PICKER_EXPAND);
+  }, [enabled, expand, open]);
 
   const pickerStyle = useAnimatedStyle(() => ({
     height: expand.value * TIME_PICKER_HEIGHT,
@@ -333,19 +361,23 @@ function ReminderTimeField({
     onChangeTime(date.getHours(), date.getMinutes());
   };
 
-  const statusHint = unavailable
-    ? '이 환경에서는 알림을 쓸 수 없어요'
-    : denied
-      ? '알림이 꺼져 있어요. 시간을 저장해 두고, 시스템 설정에서 허용하면 매일 보내 드려요'
-      : '매일 이 시간에 복습 알림을 보내 드려요';
+  const statusHint = !enabled
+    ? '알림을 켜면 이 시간에 매일 보내 드려요'
+    : unavailable
+      ? '이 환경에서는 알림을 쓸 수 없어요'
+      : denied
+        ? '알림 권한이 꺼져 있어요. 시간을 저장해 두고, 시스템 설정에서 허용하면 매일 보내 드려요'
+        : '매일 이 시간에 복습 알림을 보내 드려요';
 
   return (
-    <View style={styles.reminderBlock}>
+    <View style={[styles.reminderBlock, !enabled && styles.reminderDimmed]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        accessibilityState={{ expanded: open, disabled: !enabled }}
         accessibilityLabel={`매일 알림 시간, ${label}`}
+        disabled={!enabled}
         onPress={() => {
+          if (!enabled) return;
           if (Platform.OS === 'android' && !open) {
             // Android uses the system dialog; flip open so onChange can close.
             onToggleOpen();
@@ -356,11 +388,15 @@ function ReminderTimeField({
         style={[styles.timeRow, { backgroundColor: surface }]}>
         <Text style={[styles.timeText, { color: ink }]}>{label}</Text>
         <Text style={[styles.timeChevron, { color: muted }]}>
-          {open && Platform.OS === 'ios' ? '접기' : '변경'}
+          {!enabled
+            ? '꺼짐'
+            : open && Platform.OS === 'ios'
+              ? '접기'
+              : '변경'}
         </Text>
       </Pressable>
 
-      {Platform.OS === 'ios' ? (
+      {enabled && Platform.OS === 'ios' ? (
         <Animated.View style={pickerStyle}>
           {open ? (
             <DateTimePicker
@@ -373,7 +409,8 @@ function ReminderTimeField({
             />
           ) : null}
         </Animated.View>
-      ) : open ? (
+      ) : null}
+      {enabled && Platform.OS !== 'ios' && open ? (
         <DateTimePicker
           value={reminderDateFromParts(hour, minute)}
           mode="time"
@@ -384,7 +421,7 @@ function ReminderTimeField({
       ) : null}
 
       <Text style={[styles.hint, { color: muted }]}>{statusHint}</Text>
-      {denied ? (
+      {enabled && denied ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="시스템 알림 설정 열기"
@@ -655,8 +692,17 @@ const styles = StyleSheet.create({
     fontFamily: fonts.nexonMedium,
     fontSize: 14,
   },
+  reminderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   reminderBlock: {
     gap: 10,
+  },
+  reminderDimmed: {
+    opacity: 0.72,
   },
   timeRow: {
     minHeight: 48,

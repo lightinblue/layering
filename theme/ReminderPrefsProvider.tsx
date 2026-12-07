@@ -30,12 +30,14 @@ import {
 
 type ReminderPrefsContextValue = {
   prefs: ReminderPrefs;
+  enabled: boolean;
   hour: number;
   minute: number;
   permissionStatus: ReminderPermissionStatus;
   hydrated: boolean;
+  setReminderEnabled: (enabled: boolean) => Promise<void>;
   setReminderTime: (hour: number, minute: number) => Promise<void>;
-  /** Ask OS if undetermined; refresh status + schedule. */
+  /** Ask OS if undetermined and reminder is on; refresh status + schedule. */
   promptPermissionIfNeeded: () => Promise<ReminderPermissionStatus>;
   refreshPermissionStatus: () => Promise<ReminderPermissionStatus>;
   openSystemNotificationSettings: () => void;
@@ -95,6 +97,7 @@ export function ReminderPrefsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return subscribeSyncedPrefs((next) => {
       const remote: ReminderPrefs = {
+        enabled: next.reminderEnabled,
         hour: next.reminderHour,
         minute: next.reminderMinute,
       };
@@ -113,28 +116,50 @@ export function ReminderPrefsProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [refreshPermissionStatus]);
 
-  const setReminderTime = useCallback(
-    async (hour: number, minute: number) => {
-      const next = { hour, minute };
+  const persistAndSync = useCallback(
+    async (next: ReminderPrefs) => {
       setPrefs(next);
       await saveReminderPrefs(next);
       void pushSyncedPrefsToICloud({
-        reminderHour: hour,
-        reminderMinute: minute,
+        reminderEnabled: next.enabled,
+        reminderHour: next.hour,
+        reminderMinute: next.minute,
       });
-      let status = permissionStatus;
-      if (status === 'undetermined') {
+    },
+    [],
+  );
+
+  const setReminderEnabled = useCallback(
+    async (enabled: boolean) => {
+      const next = { ...prefsRef.current, enabled };
+      await persistAndSync(next);
+      let status = permissionRef.current;
+      if (enabled && status === 'undetermined') {
         status = await requestReminderPermission();
         setPermissionStatus(status);
       }
       await applySchedule(next, status);
     },
-    [applySchedule, permissionStatus],
+    [applySchedule, persistAndSync],
+  );
+
+  const setReminderTime = useCallback(
+    async (hour: number, minute: number) => {
+      const next = { ...prefsRef.current, hour, minute };
+      await persistAndSync(next);
+      let status = permissionRef.current;
+      if (next.enabled && status === 'undetermined') {
+        status = await requestReminderPermission();
+        setPermissionStatus(status);
+      }
+      await applySchedule(next, status);
+    },
+    [applySchedule, persistAndSync],
   );
 
   const promptPermissionIfNeeded = useCallback(async () => {
     let status = await getReminderPermissionStatus();
-    if (status === 'undetermined') {
+    if (prefsRef.current.enabled && status === 'undetermined') {
       status = await requestReminderPermission();
     }
     setPermissionStatus(status);
@@ -153,10 +178,12 @@ export function ReminderPrefsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ReminderPrefsContextValue>(
     () => ({
       prefs,
+      enabled: prefs.enabled,
       hour: prefs.hour,
       minute: prefs.minute,
       permissionStatus,
       hydrated,
+      setReminderEnabled,
       setReminderTime,
       promptPermissionIfNeeded,
       refreshPermissionStatus,
@@ -166,6 +193,7 @@ export function ReminderPrefsProvider({ children }: { children: ReactNode }) {
       prefs,
       permissionStatus,
       hydrated,
+      setReminderEnabled,
       setReminderTime,
       promptPermissionIfNeeded,
       refreshPermissionStatus,

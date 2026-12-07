@@ -302,6 +302,7 @@ async function readLocalSyncedPrefsBody(): Promise<SyncedPrefsBody> {
     weekStartsOn: cal.weekStartsOn,
     themePrimary,
     themeId,
+    reminderEnabled: reminder.enabled,
     reminderHour: reminder.hour,
     reminderMinute: reminder.minute,
   };
@@ -315,6 +316,7 @@ async function applySyncedPrefsLocally(
     await saveCalendarPrefs({ weekStartsOn: payload.prefs.weekStartsOn });
     await saveThemeSelection(payload.prefs.themeId);
     await saveReminderPrefs({
+      enabled: payload.prefs.reminderEnabled,
       hour: payload.prefs.reminderHour,
       minute: payload.prefs.reminderMinute,
     });
@@ -363,6 +365,7 @@ export async function pushSyncedPrefsToICloud(
     weekStartsOn: partial?.weekStartsOn ?? current.weekStartsOn,
     themePrimary: partial?.themePrimary ?? current.themePrimary,
     themeId: partial?.themeId ?? current.themeId,
+    reminderEnabled: partial?.reminderEnabled ?? current.reminderEnabled,
     reminderHour: partial?.reminderHour ?? current.reminderHour,
     reminderMinute: partial?.reminderMinute ?? current.reminderMinute,
   };
@@ -370,6 +373,7 @@ export async function pushSyncedPrefsToICloud(
   await saveCalendarPrefs({ weekStartsOn: nextBody.weekStartsOn });
   await saveThemeSelection(nextBody.themeId);
   await saveReminderPrefs({
+    enabled: nextBody.reminderEnabled,
     hour: nextBody.reminderHour,
     minute: nextBody.reminderMinute,
   });
