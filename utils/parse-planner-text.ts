@@ -1,4 +1,4 @@
-import { matchSubjectPrefix } from '@/utils/parse-subject-prefix';
+import { matchOcrSubjectPrefix } from '@/utils/match-ocr-subject';
 
 export type ProposedStudyDraft = {
   id: string;
@@ -112,12 +112,12 @@ function isNoiseLine(line: string): boolean {
   return false;
 }
 
-/** True when a cleaned line is only a known subject chip (empty title). */
+/** True when a cleaned line is only a known (or near-miss OCR) subject chip. */
 function isSubjectOnlyLine(
   cleaned: string,
   subjectNames: readonly string[],
 ): string | null {
-  const prefix = matchSubjectPrefix(cleaned, subjectNames);
+  const prefix = matchOcrSubjectPrefix(cleaned, subjectNames);
   if (!prefix.subject) return null;
   const title = prefix.title.replace(/^[:：\-–—\s|/]+/u, '').trim();
   if (title) return null;
@@ -128,32 +128,23 @@ function newDraftId(): string {
   return `draft-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
  * "과목: 내용" when prefix match missed (spacing / OCR colon variants).
  * Longest known subject wins; not capped at 4 graphemes.
+ * Left side may be a near-miss OCR token rematched to settings.
  */
 function matchSubjectColon(
   cleaned: string,
   subjectNames: readonly string[],
 ): { subject: string; title: string } | null {
-  const names = [...subjectNames]
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length);
-  for (const name of names) {
-    const pattern = new RegExp(
-      `^${escapeRegExp(name)}\\s*[:：\\-–—]\\s*(.+)$`,
-      'u',
-    );
-    const hit = pattern.exec(cleaned);
-    if (hit?.[1]?.trim()) {
-      return { subject: name, title: hit[1].trim() };
-    }
-  }
-  return null;
+  const colon = /^(.*?)\s*[:：\-–—]\s*(.+)$/u.exec(cleaned);
+  if (!colon?.[1]?.trim() || !colon[2]?.trim()) return null;
+  const left = colon[1].trim();
+  const title = colon[2].trim();
+  const prefix = matchOcrSubjectPrefix(left, subjectNames);
+  // Whole left side must be the subject (no leftover title before colon).
+  if (!prefix.subject || prefix.title.trim()) return null;
+  return { subject: prefix.subject, title };
 }
 
 function lookupOcrConfidence(
@@ -224,7 +215,7 @@ export function parsePlannerTextToDrafts(
       continue;
     }
 
-    const prefix = matchSubjectPrefix(cleaned, options.subjectNames);
+    const prefix = matchOcrSubjectPrefix(cleaned, options.subjectNames);
     let subject = prefix.subject;
     let title = prefix.title.replace(/^[:：\-–—\s]+/u, '').trim();
 
