@@ -174,25 +174,6 @@ export function SettingsSheet({
 
       <View style={styles.field}>
         <Text style={[styles.label, { color: colors.sectionLabel }]}>
-          복습 주기 설정
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: true }}
-          accessibilityLabel="복습 주기 설정, 업데이트 예정이에요"
-          disabled
-          style={[
-            styles.stubRow,
-            { backgroundColor: colors.surface },
-          ]}>
-          <Text style={[styles.stubText, { color: colors.muted }]}>
-            업데이트 예정이에요
-          </Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.sectionLabel }]}>
           시작 요일
         </Text>
         <SegmentedPicker
@@ -318,11 +299,14 @@ function ReminderTimeField({
   onToggleOpen: () => void;
   onChangeTime: (hour: number, minute: number) => void;
 }) {
-  const expand = useSharedValue(open ? 1 : 0);
+  // Keep the collapsed slot mounted so ON/OFF (picker closed) share one height.
+  // Height 0 + no gap — avoid a zero-height sibling under `gap` (that left empty space when ON).
+  const expand = useSharedValue(open && enabled ? 1 : 0);
+  const pickerVisible = open && enabled;
 
   useEffect(() => {
-    expand.value = withTiming(open && enabled ? 1 : 0, PICKER_EXPAND);
-  }, [enabled, expand, open]);
+    expand.value = withTiming(pickerVisible ? 1 : 0, PICKER_EXPAND);
+  }, [expand, pickerVisible]);
 
   const pickerStyle = useAnimatedStyle(() => ({
     height: expand.value * TIME_PICKER_HEIGHT,
@@ -346,7 +330,7 @@ function ReminderTimeField({
     <View style={[styles.reminderBlock, !enabled && styles.reminderDimmed]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded: open, disabled: !enabled }}
+        accessibilityState={{ expanded: open && enabled, disabled: !enabled }}
         accessibilityLabel={`매일 알림 시간, ${label}`}
         disabled={!enabled}
         onPress={() => {
@@ -369,21 +353,21 @@ function ReminderTimeField({
         </Text>
       </Pressable>
 
-      {enabled && Platform.OS === 'ios' ? (
-        <Animated.View style={pickerStyle}>
-          {open ? (
-            <DateTimePicker
-              value={reminderDateFromParts(hour, minute)}
-              mode="time"
-              display="spinner"
-              minuteInterval={1}
-              onChange={onPickerChange}
-              style={styles.timePicker}
-            />
-          ) : null}
+      {Platform.OS === 'ios' ? (
+        <Animated.View
+          pointerEvents={pickerVisible ? 'auto' : 'none'}
+          style={pickerStyle}>
+          <DateTimePicker
+            value={reminderDateFromParts(hour, minute)}
+            mode="time"
+            display="spinner"
+            minuteInterval={1}
+            onChange={onPickerChange}
+            style={styles.timePicker}
+          />
         </Animated.View>
       ) : null}
-      {enabled && Platform.OS !== 'ios' && open ? (
+      {Platform.OS !== 'ios' && pickerVisible ? (
         <DateTimePicker
           value={reminderDateFromParts(hour, minute)}
           mode="time"
@@ -658,8 +642,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  /** No gap — a collapsed picker sibling under `gap` left empty space when ON. */
   reminderBlock: {
-    gap: 10,
+    gap: 0,
   },
   reminderDimmed: {
     opacity: 0.72,
@@ -683,17 +668,6 @@ const styles = StyleSheet.create({
   },
   timePicker: {
     width: '100%',
-  },
-  stubRow: {
-    height: 48,
-    borderRadius: radii.chip,
-    alignItems: 'center',
-    justifyContent: 'center',
-    opacity: 0.7,
-  },
-  stubText: {
-    fontFamily: fonts.nexonMedium,
-    fontSize: 14,
   },
   segmentRow: {
     position: 'relative',
