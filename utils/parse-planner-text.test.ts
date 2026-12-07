@@ -98,6 +98,66 @@ describe('parsePlannerTextToDrafts', () => {
     );
     expect(drafts).toHaveLength(1);
   });
+
+  it('pairs subject chips and titles when Vision splits a day-UI row', () => {
+    // Realistic layout from 포개 day chips (left) + titles (right): Vision emits
+    // left→right observations as separate lines after top→bottom sort.
+    const text = [
+      '교육학',
+      '만능틀',
+      '기타',
+      '앱 개발',
+      '+ 오전 공부',
+      '교육학',
+      '만능틀 적용, 연습',
+      '교육학',
+      '4-2강 완강',
+      '점검',
+      '주요 내용 암기',
+      '점검',
+      '기본 풀이',
+    ].join('\n');
+
+    const drafts = parsePlannerTextToDrafts(text, {
+      subjectNames: ['교육학', '기타', '점검', '전공'],
+      defaultStudiedOn: '2026-12-07',
+    });
+
+    expect(
+      drafts.map((d) => ({ subject: d.subject, title: d.title, confidence: d.confidence })),
+    ).toEqual([
+      { subject: '교육학', title: '만능틀', confidence: 'high' },
+      { subject: '기타', title: '앱 개발', confidence: 'high' },
+      { subject: '교육학', title: '만능틀 적용, 연습', confidence: 'high' },
+      { subject: '교육학', title: '4-2강 완강', confidence: 'high' },
+      { subject: '점검', title: '주요 내용 암기', confidence: 'high' },
+      { subject: '점검', title: '기본 풀이', confidence: 'high' },
+    ]);
+  });
+
+  it('skips section headers and keeps same-line subject prefixes', () => {
+    const drafts = parsePlannerTextToDrafts(
+      ['+ 오후 공부', '교육학 별 개수 표시', '오후 공부'].join('\n'),
+      {
+        subjectNames: ['교육학', '점검'],
+        defaultStudiedOn: '2026-12-07',
+      },
+    );
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      subject: '교육학',
+      title: '별 개수 표시',
+      confidence: 'high',
+    });
+  });
+
+  it('drops an orphan subject chip with no following title', () => {
+    const drafts = parsePlannerTextToDrafts('교육학\n', {
+      subjectNames: subjects,
+      defaultStudiedOn: '2026-12-07',
+    });
+    expect(drafts).toEqual([]);
+  });
 });
 
 describe('ocrConfidenceMapFromBlocks', () => {
