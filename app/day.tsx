@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -23,8 +24,12 @@ import {
   type AddStudyPayload,
   type SubjectOption,
 } from '@/components/home/AddStudyForm';
+import {
+  PlannerScanSheet,
+  type ConfirmedPlannerStudy,
+} from '@/components/home/PlannerScanSheet';
 import { StudyDayTimeline } from '@/components/home/StudyDayTimeline';
-import { ArrowRightIcon } from '@/components/icons/HomeIcons';
+import { ArrowRightIcon, CameraIcon } from '@/components/icons/HomeIcons';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import type { HomeStudyRow } from '@/constants/home-types';
 import { fonts } from '@/constants/fonts';
@@ -120,6 +125,9 @@ export default function DayTimelineScreen() {
   const [editOpen, setEditOpen] = useState(false);
   const [editKey, setEditKey] = useState(0);
   const [editingStudy, setEditingStudy] = useState<HomeStudyRow | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  /** Remount scan sheet each open so prior OCR state cannot linger in Modal. */
+  const [scanKey, setScanKey] = useState(0);
   /** Avoid stale closures on rapid inline adds (iPad double-commit). */
   const appDataRef = useRef<AppData | null>(null);
 
@@ -181,6 +189,58 @@ export default function DayTimelineScreen() {
     setEditKey((k) => k + 1);
     setEditOpen(true);
   }, []);
+
+  const openScan = useCallback(() => {
+    haptics.select();
+    setScanKey((k) => k + 1);
+    setScanOpen(true);
+  }, []);
+
+  const onConfirmScan = useCallback(
+    (rows: ConfirmedPlannerStudy[]) => {
+      const data = appDataRef.current;
+      if (!data || rows.length === 0) {
+        setScanOpen(false);
+        return;
+      }
+      let next = data;
+      let added = 0;
+      let skippedCap = 0;
+      for (const row of rows) {
+        if (countActiveOnDay(next, row.studiedOn) >= TIMELINE_MAX_STUDIES_PER_DAY) {
+          skippedCap += 1;
+          continue;
+        }
+        const before = next.records.length;
+        next = appendStudyWithReviews(next, {
+          subjectName: row.subject,
+          content: row.title,
+          studiedOn: row.studiedOn,
+          dayBand: 'evening',
+        });
+        if (next.records.length > before) added += 1;
+      }
+      if (added === 0) {
+        haptics.reject();
+        Alert.alert(
+          '저장',
+          skippedCap > 0
+            ? '그날 공부 기록이 이미 가득 차서 저장하지 못했어요.'
+            : '저장할 수 있는 항목이 없어요.',
+        );
+        return;
+      }
+      void persist(next);
+      setScanOpen(false);
+      if (skippedCap > 0) {
+        Alert.alert(
+          '일부만 저장',
+          `${added}개는 저장했고, 가득 찬 날 ${skippedCap}개는 건너뛰었어요.`,
+        );
+      }
+    },
+    [persist],
+  );
 
   const onAddStudy = useCallback(
     (input: { bandId: TimelineBandId; subject: string; title: string }) => {
@@ -367,7 +427,17 @@ export default function DayTimelineScreen() {
               <ArrowRightIcon size={18} color={colors.muted} />
             </View>
           </Pressable>
-          <DayTitleDate meta={meta} isToday={isToday} />
+          <View style={styles.headerTrailing}>
+            <DayTitleDate meta={meta} isToday={isToday} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="플래너 사진 인식"
+              hitSlop={12}
+              onPress={openScan}
+              style={styles.scanBtn}>
+              <CameraIcon size={22} color={colors.primary} />
+            </Pressable>
+          </View>
         </View>
       </Animated.View>
 
@@ -416,6 +486,18 @@ export default function DayTimelineScreen() {
             onDelete={onDelete}
           />
         ) : null}
+      </BottomSheetModal>
+
+      <BottomSheetModal
+        visible={scanOpen}
+        onClose={() => setScanOpen(false)}>
+        <PlannerScanSheet
+          key={scanKey}
+          defaultStudiedOn={dateKey}
+          subjects={subjects}
+          onConfirm={onConfirmScan}
+          onClose={() => setScanOpen(false)}
+        />
       </BottomSheetModal>
     </KeyboardAvoidingView>
   );
@@ -470,6 +552,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   backBtn: {
     alignItems: 'center',
@@ -479,6 +562,21 @@ const styles = StyleSheet.create({
   },
   backArrow: {
     transform: [{ scaleX: -1 }],
+  },
+  headerTrailing: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  scanBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+    minWidth: 32,
+    minHeight: 32,
   },
   titleDate: {
     flexDirection: 'row',
