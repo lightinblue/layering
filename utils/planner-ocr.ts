@@ -73,4 +73,4 @@ export const OCR_UNAVAILABLE_MESSAGE =
   '사진으로 공부 기록을 만들려면 네이티브 빌드가 필요해요. TestFlight나 개발 클라이언트를 써 주세요.';
 
 export const OCR_PRIVACY_NOTE =
-  '사진은 기기 안에서만 읽고, 인식이 끝나면 버리고 저장하지 않아요.';
+  '사진을 업로드해서 자동으로 기록을 입력해요.';

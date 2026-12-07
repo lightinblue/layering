@@ -119,7 +119,7 @@ export function PlannerScanSheet({
       try {
         if (!isPlannerOcrAvailable()) {
           haptics.reject();
-          Alert.alert('사진 인식', unavailableMessage);
+          Alert.alert('플래너 사진 인식', unavailableMessage);
           if (aliveRef.current) setPhase('pick');
           return;
         }
@@ -149,7 +149,7 @@ export function PlannerScanSheet({
         haptics.reject();
         if (aliveRef.current) {
           Alert.alert(
-            '사진 인식',
+            '플래너 사진 인식',
             err instanceof Error && err.message === 'OCR_UNAVAILABLE'
               ? unavailableMessage
               : '글자를 읽지 못했어요. 다른 사진으로 다시 해 보세요.',
@@ -207,7 +207,7 @@ export function PlannerScanSheet({
   const openSourceMenu = useCallback(() => {
     if (!isPlannerOcrAvailable()) {
       haptics.reject();
-      Alert.alert('사진 인식', unavailableMessage);
+      Alert.alert('플래너 사진 인식', unavailableMessage);
       return;
     }
     if (subjects.length === 0) {
@@ -309,7 +309,7 @@ export function PlannerScanSheet({
       bounces={false}
       style={styles.scroll}
       contentContainerStyle={[styles.content, { backgroundColor: colors.white }]}>
-      <Text style={[styles.title, { color: colors.black }]}>플래너 사진</Text>
+      <Text style={[styles.title, { color: colors.black }]}>플래너 사진 인식</Text>
       <Text style={[styles.privacy, { color: colors.muted }]}>
         {OCR_PRIVACY_NOTE}
       </Text>
