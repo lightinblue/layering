@@ -1,7 +1,11 @@
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from '@react-native-community/datetimepicker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutChangeEvent,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -27,7 +31,11 @@ import { radii } from '@/constants/tokens';
 import { APP_THEMES } from '@/constants/themes';
 import { MAX_SUBJECTS } from '@/storage/app-data';
 import { WEEKDAY_START_OPTIONS } from '@/storage/calendar-prefs';
+import {
+  formatReminderTimeLabel,
+} from '@/storage/reminder-prefs';
 import { useCalendarPrefs } from '@/theme/CalendarPrefsProvider';
+import { useReminderPrefs } from '@/theme/ReminderPrefsProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { haptics } from '@/utils/haptics';
 
@@ -44,7 +52,7 @@ export type SettingsSheetProps = {
 };
 
 /**
- * Settings body: subjects, calendar week start + theme.
+ * Settings body: subjects, daily reminder time, calendar week start + theme.
  * Appearance always follows the device system setting (no in-app toggle).
  * Screenshot helpers render only when `__DEV__` and handlers are passed.
  */
@@ -58,7 +66,16 @@ export function SettingsSheet({
 }: SettingsSheetProps) {
   const { colors, themeId, setTheme } = useTheme();
   const { weekStartsOn, setWeekStartsOn } = useCalendarPrefs();
+  const {
+    hour,
+    minute,
+    permissionStatus,
+    setReminderTime,
+    promptPermissionIfNeeded,
+    openSystemNotificationSettings,
+  } = useReminderPrefs();
   const [busy, setBusy] = useState<'seed' | 'reset' | null>(null);
+  const [timePickerOpen, setTimePickerOpen] = useState(false);
   const showScreenshotTools =
     __DEV__ && onScreenshotSeed != null && onScreenshotReset != null;
   const showSubjects =
@@ -66,6 +83,11 @@ export function SettingsSheet({
     onAddSubject != null &&
     onRemoveSubject != null &&
     onReorderSubjects != null;
+
+  // Contextual permission ask when Settings opens (default reminder is on).
+  useEffect(() => {
+    void promptPermissionIfNeeded();
+  }, [promptPermissionIfNeeded]);
 
   const run = async (kind: 'seed' | 'reset') => {
     if (busy) return;
@@ -78,6 +100,10 @@ export function SettingsSheet({
       setBusy(null);
     }
   };
+
+  const reminderLabel = formatReminderTimeLabel(hour, minute);
+  const permissionDenied = permissionStatus === 'denied';
+  const permissionUnavailable = permissionStatus === 'unavailable';
 
   return (
     <View style={styles.content}>
@@ -114,6 +140,35 @@ export function SettingsSheet({
             업데이트 예정이에요
           </Text>
         </Pressable>
+      </View>
+
+      <View style={styles.field}>
+        <Text style={[styles.label, { color: colors.sectionLabel }]}>
+          매일 알림
+        </Text>
+        <ReminderTimeField
+          label={reminderLabel}
+          hour={hour}
+          minute={minute}
+          open={timePickerOpen}
+          surface={colors.surface}
+          ink={colors.black}
+          muted={colors.muted}
+          primary={colors.primary}
+          denied={permissionDenied}
+          unavailable={permissionUnavailable}
+          onToggleOpen={() => {
+            haptics.themePick();
+            setTimePickerOpen((v) => !v);
+          }}
+          onChangeTime={(nextHour, nextMinute) => {
+            void setReminderTime(nextHour, nextMinute);
+          }}
+          onOpenSystemSettings={() => {
+            haptics.themePick();
+            openSystemNotificationSettings();
+          }}
+        />
       </View>
 
       <View style={styles.field}>
@@ -207,6 +262,137 @@ const SEGMENT_SLIDE = {
   duration: durations.dateShift,
   easing: Easing.out(Easing.cubic),
 } as const;
+const PICKER_EXPAND = {
+  duration: durations.dateShift,
+  easing: Easing.out(Easing.cubic),
+} as const;
+/** Approximate iOS spinner height for expand animation. */
+const TIME_PICKER_HEIGHT = Platform.OS === 'ios' ? 196 : 0;
+
+function reminderDateFromParts(hour: number, minute: number): Date {
+  const d = new Date();
+  d.setHours(hour, minute, 0, 0);
+  return d;
+}
+
+function ReminderTimeField({
+  label,
+  hour,
+  minute,
+  open,
+  surface,
+  ink,
+  muted,
+  primary,
+  denied,
+  unavailable,
+  onToggleOpen,
+  onChangeTime,
+  onOpenSystemSettings,
+}: {
+  label: string;
+  hour: number;
+  minute: number;
+  open: boolean;
+  surface: string;
+  ink: string;
+  muted: string;
+  primary: string;
+  denied: boolean;
+  unavailable: boolean;
+  onToggleOpen: () => void;
+  onChangeTime: (hour: number, minute: number) => void;
+  onOpenSystemSettings: () => void;
+}) {
+  const expand = useSharedValue(open ? 1 : 0);
+
+  useEffect(() => {
+    expand.value = withTiming(open ? 1 : 0, PICKER_EXPAND);
+  }, [expand, open]);
+
+  const pickerStyle = useAnimatedStyle(() => ({
+    height: expand.value * TIME_PICKER_HEIGHT,
+    opacity: expand.value,
+    overflow: 'hidden' as const,
+  }));
+
+  const onPickerChange = (event: DateTimePickerEvent, date?: Date) => {
+    if (Platform.OS === 'android') {
+      // Android dialog dismisses itself; close our open flag.
+      onToggleOpen();
+      if (event.type !== 'set' || !date) return;
+      onChangeTime(date.getHours(), date.getMinutes());
+      return;
+    }
+    if (!date) return;
+    onChangeTime(date.getHours(), date.getMinutes());
+  };
+
+  const statusHint = unavailable
+    ? '이 환경에서는 알림을 쓸 수 없어요'
+    : denied
+      ? '알림이 꺼져 있어요. 시간을 저장해 두고, 시스템 설정에서 허용하면 매일 보내 드려요'
+      : '매일 이 시간에 복습 알림을 보내 드려요';
+
+  return (
+    <View style={styles.reminderBlock}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`매일 알림 시간, ${label}`}
+        onPress={() => {
+          if (Platform.OS === 'android' && !open) {
+            // Android uses the system dialog; flip open so onChange can close.
+            onToggleOpen();
+            return;
+          }
+          onToggleOpen();
+        }}
+        style={[styles.timeRow, { backgroundColor: surface }]}>
+        <Text style={[styles.timeText, { color: ink }]}>{label}</Text>
+        <Text style={[styles.timeChevron, { color: muted }]}>
+          {open && Platform.OS === 'ios' ? '접기' : '변경'}
+        </Text>
+      </Pressable>
+
+      {Platform.OS === 'ios' ? (
+        <Animated.View style={pickerStyle}>
+          {open ? (
+            <DateTimePicker
+              value={reminderDateFromParts(hour, minute)}
+              mode="time"
+              display="spinner"
+              minuteInterval={1}
+              onChange={onPickerChange}
+              style={styles.timePicker}
+            />
+          ) : null}
+        </Animated.View>
+      ) : open ? (
+        <DateTimePicker
+          value={reminderDateFromParts(hour, minute)}
+          mode="time"
+          display="default"
+          minuteInterval={1}
+          onChange={onPickerChange}
+        />
+      ) : null}
+
+      <Text style={[styles.hint, { color: muted }]}>{statusHint}</Text>
+      {denied ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="시스템 알림 설정 열기"
+          onPress={onOpenSystemSettings}
+          style={[styles.actionRow, { backgroundColor: surface }]}>
+          <Text style={[styles.actionText, { color: primary }]}>
+            알림 설정 열기
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
 type SegmentOption<T extends string | number> = {
   value: T;
@@ -460,6 +646,29 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: fonts.nexonMedium,
     fontSize: 14,
+  },
+  reminderBlock: {
+    gap: 10,
+  },
+  timeRow: {
+    minHeight: 48,
+    borderRadius: radii.chip,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  timeText: {
+    fontFamily: fonts.nexonMedium,
+    fontSize: 15,
+  },
+  timeChevron: {
+    fontFamily: fonts.nexonRegular,
+    fontSize: 13,
+  },
+  timePicker: {
+    width: '100%',
   },
   stubRow: {
     height: 48,
