@@ -849,7 +849,7 @@ export function AddStudyForm({
       keyboardShouldPersistTaps="handled"
       bounces={false}
       scrollEnabled={draggingName == null}
-      style={styles.scroll}
+      style={[styles.scroll, subjectsOnly && styles.scrollSubjectsOnly]}
       contentContainerStyle={[styles.content, { backgroundColor: colors.white }]}>
       {subjectsOnly ? null : (
         <Text style={[styles.title, { color: colors.black }]}>
@@ -1134,6 +1134,10 @@ export function AddStudyForm({
 const styles = StyleSheet.create({
   scroll: {
     maxHeight: 520,
+  },
+  /** Settings embed — leave room for 매일 알림 / week / theme below. */
+  scrollSubjectsOnly: {
+    maxHeight: 280,
   },
   content: {
     paddingHorizontal: 24,

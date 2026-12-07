@@ -26,6 +26,7 @@ import {
 } from '@/storage/tutorial';
 import { syncTodayReviewWidgetSnapshot } from '@/storage/today-review-widget';
 import { CalendarPrefsProvider } from '@/theme/CalendarPrefsProvider';
+import { ReminderPrefsProvider } from '@/theme/ReminderPrefsProvider';
 import {
   ThemeProvider,
   useThemeColors,
@@ -97,7 +98,9 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <CalendarPrefsProvider>
-        <RootChrome tutorialSeen={tutorialSeen} onTutorialFinished={finishTutorial} />
+        <ReminderPrefsProvider>
+          <RootChrome tutorialSeen={tutorialSeen} onTutorialFinished={finishTutorial} />
+        </ReminderPrefsProvider>
       </CalendarPrefsProvider>
     </ThemeProvider>
   );

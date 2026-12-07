@@ -15,6 +15,10 @@ import {
   themeIdForPrimary,
   type ThemeId,
 } from '@/constants/themes';
+import {
+  DEFAULT_REMINDER_PREFS,
+  normalizeReminderPrefs,
+} from '@/storage/reminder-prefs';
 
 /**
  * Device settings synced via NSUbiquitousKeyValueStore key `prefs`.
@@ -26,6 +30,12 @@ export type SyncedPrefsBody = {
   themePrimary: PrimaryOption;
   /** Named theme (primary + chip palette). */
   themeId: ThemeId;
+  /** Daily local reminder on/off (default true). */
+  reminderEnabled: boolean;
+  /** Daily local reminder hour (0–23). */
+  reminderHour: number;
+  /** Daily local reminder minute (0–59). */
+  reminderMinute: number;
 };
 
 export type SyncedPrefsPayload = {
@@ -38,6 +48,9 @@ export const DEFAULT_SYNCED_PREFS: SyncedPrefsBody = {
   weekStartsOn: DEFAULT_CALENDAR_PREFS.weekStartsOn,
   themePrimary: DEFAULT_PRIMARY,
   themeId: DEFAULT_THEME_ID,
+  reminderEnabled: DEFAULT_REMINDER_PREFS.enabled,
+  reminderHour: DEFAULT_REMINDER_PREFS.hour,
+  reminderMinute: DEFAULT_REMINDER_PREFS.minute,
 };
 
 function parseIso(iso: string): number {
@@ -64,10 +77,18 @@ export function normalizeSyncedPrefsBody(raw: unknown): SyncedPrefsBody {
   const themeIdRaw = typeof obj.themeId === 'string' ? obj.themeId : undefined;
   const themeId: ThemeId =
     coerceThemeId(themeIdRaw) ?? themeIdForPrimary(primaryFallback);
+  const reminder = normalizeReminderPrefs({
+    enabled: obj.reminderEnabled ?? obj.enabled,
+    hour: obj.reminderHour ?? obj.hour,
+    minute: obj.reminderMinute ?? obj.minute,
+  });
   return {
     weekStartsOn: cal.weekStartsOn,
     themeId,
     themePrimary: primaryForTheme(themeId),
+    reminderEnabled: reminder.enabled,
+    reminderHour: reminder.hour,
+    reminderMinute: reminder.minute,
   };
 }
 
@@ -112,7 +133,7 @@ export function mergeSyncedPrefsPayload(
 
 export function buildSyncedPrefsPayload(
   deviceId: string,
-  prefs: SyncedPrefsBody,
+  prefs: Partial<SyncedPrefsBody> | SyncedPrefsBody,
   now = new Date(),
 ): SyncedPrefsPayload {
   return {
