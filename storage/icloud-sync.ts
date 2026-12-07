@@ -19,6 +19,10 @@ import {
   yearMonthFromDateKey,
 } from '@/storage/keys';
 import {
+  loadReminderPrefs,
+  saveReminderPrefs,
+} from '@/storage/reminder-prefs';
+import {
   buildSyncedPrefsPayload,
   mergeSyncedPrefsPayload,
   parseSyncedPrefsPayload,
@@ -288,15 +292,18 @@ export function subscribeSyncedPrefs(
 }
 
 async function readLocalSyncedPrefsBody(): Promise<SyncedPrefsBody> {
-  const [cal, themePrimary, themeId] = await Promise.all([
+  const [cal, themePrimary, themeId, reminder] = await Promise.all([
     loadCalendarPrefs(),
     loadThemePrimary(),
     loadThemeId(),
+    loadReminderPrefs(),
   ]);
   return {
     weekStartsOn: cal.weekStartsOn,
     themePrimary,
     themeId,
+    reminderHour: reminder.hour,
+    reminderMinute: reminder.minute,
   };
 }
 
@@ -307,6 +314,10 @@ async function applySyncedPrefsLocally(
   try {
     await saveCalendarPrefs({ weekStartsOn: payload.prefs.weekStartsOn });
     await saveThemeSelection(payload.prefs.themeId);
+    await saveReminderPrefs({
+      hour: payload.prefs.reminderHour,
+      minute: payload.prefs.reminderMinute,
+    });
     await AsyncStorage.setItem(
       STORAGE_KEYS.syncedPrefsUpdatedAt,
       payload.updatedAt,
@@ -352,10 +363,16 @@ export async function pushSyncedPrefsToICloud(
     weekStartsOn: partial?.weekStartsOn ?? current.weekStartsOn,
     themePrimary: partial?.themePrimary ?? current.themePrimary,
     themeId: partial?.themeId ?? current.themeId,
+    reminderHour: partial?.reminderHour ?? current.reminderHour,
+    reminderMinute: partial?.reminderMinute ?? current.reminderMinute,
   };
   // Persist mirrors first so local stamp + body stay consistent.
   await saveCalendarPrefs({ weekStartsOn: nextBody.weekStartsOn });
   await saveThemeSelection(nextBody.themeId);
+  await saveReminderPrefs({
+    hour: nextBody.reminderHour,
+    minute: nextBody.reminderMinute,
+  });
 
   const payload = buildSyncedPrefsPayload(deviceId, nextBody);
   const json = JSON.stringify(payload);
